@@ -4,7 +4,7 @@
 ;;; This module converts Standard Algebraic Notation (SAN) moves into square indices.
 
 (defun parse-san-move (state san)
-  "Convert a SAN string (e.g., 'Nf3', 'e4', 'O-O') into a list (from to)."
+  "Convert a SAN string (e.g., 'Nf3', 'e8=N', 'O-O') into a list (from to [promotion])."
   (let ((clean-san (remove-if (lambda (c) (member c '(#\+ #\# #\! #\?))) san)))
     (cond
       ((string= clean-san "O-O") 
@@ -25,7 +25,10 @@
     ;; Find all pieces of TYPE and COLOR that can legally move to TO-SQ
     (let ((candidates (find-candidates state type color to-sq disambiguation)))
       (if (= (length candidates) 1)
-          (list (first candidates) to-sq)
+          (list* (first candidates) to-sq
+                 (let ((promoted (position #\= san)))
+                   (when promoted
+                     (list (identify-piece-type (subseq san (1+ promoted)))))))
           (error "Ambiguous or illegal SAN move: ~A" san)))))
 
 (defun identify-piece-type (san)
@@ -73,13 +76,15 @@
 (defun matches-disambiguation (sq dis)
   (if (or (null dis) (and (stringp dis) (= (length dis) 0)))
       t
-      (let ((char (if (stringp dis) (char dis 0) dis)))
-        (if (digit-char-p char)
-            (= (sq-y sq) (- 8 (digit-char-p char)))
-            (= (sq-x sq) (- (char-code char) (char-code #\a)))))))
+      ;; Usually a file or a rank, but both when three pieces could move there (Qh4e1)
+      (every (lambda (char)
+               (if (digit-char-p char)
+                   (= (sq-y sq) (- 8 (digit-char-p char)))
+                   (= (sq-x sq) (- (char-code char) (char-code #\a)))))
+             (string dis))))
 
 (defun parse-pgn-game (pgn-string)
-  "Parses a full PGN string and returns a list of (from to) moves."
+  "Parses a full PGN string and returns a list of (from to [promotion]) moves."
   (let* ((headers (extract-pgn-headers pgn-string))
          (fen (cdr (assoc :FEN headers)))
          (clean-pgn (strip-pgn-annotations pgn-string))
@@ -94,7 +99,7 @@
     (dolist (san move-texts)
       (let ((m (parse-san-move temp-state san)))
         (push m all-moves)
-        (apply-move temp-state (first m) (second m))))
+        (apply-move temp-state m)))
     (reverse all-moves)))
 
 (defun strip-pgn-annotations (pgn)
@@ -145,27 +150,8 @@
           (push (cons (intern (string-upcase key) :keyword) val) headers))))
     headers))
 
-(defun apply-move (state from to)
-  "Update state with castling and promotion support during parsing."
-  (let ((piece (aref (game-state-board state) from)))
-    (when piece
-      ;; 1. Handle Castling (move the rook)
-      (when (and (eq (piece-type piece) :king) (= (abs (- (sq-x from) (sq-x to))) 2))
-        (cond
-          ((= to 62) (setf (aref (game-state-board state) 61) (aref (game-state-board state) 63)
-                           (aref (game-state-board state) 63) nil))
-          ((= to 58) (setf (aref (game-state-board state) 59) (aref (game-state-board state) 56)
-                           (aref (game-state-board state) 56) nil))
-          ((= to 6)  (setf (aref (game-state-board state) 5) (aref (game-state-board state) 7)
-                           (aref (game-state-board state) 7) nil))
-          ((= to 2)  (setf (aref (game-state-board state) 3) (aref (game-state-board state) 0)
-                           (aref (game-state-board state) 0) nil))))
-      ;; 2. Standard Move
-      (setf (aref (game-state-board state) from) nil)
-      (setf (aref (game-state-board state) to) piece)
-      ;; 3. Handle Promotion
-      (when (and (eq (piece-type piece) :pawn) (or (= (sq-y to) 0) (= (sq-y to) 7)))
-        (setf (aref (game-state-board state) to) (make-piece :color (piece-color piece) :type :queen)))
-      ;; 4. Toggle color
-      (setf (game-state-active-color state) 
-            (if (eq (game-state-active-color state) :white) :black :white)))))
+(defun apply-move (state move)
+  "Play a parsed MOVE, a list (from to [promotion]), on STATE."
+  (destructuring-bind (from to &optional (promotion :queen)) move
+    (or (make-move state from to promotion)
+        (error "Illegal move: ~A~A" (sq-to-algebraic from) (sq-to-algebraic to)))))

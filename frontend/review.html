@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Game Review</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="review.css">
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
+</head>
+<body class="review">
+  <header class="glass-panel">
+    <h1>Game Review</h1>
+    <div class="filters" id="filters">
+      <select id="f-color" class="glass-btn" aria-label="Color">
+        <option value="">Both colors</option><option value="w">White</option><option value="b">Black</option>
+      </select>
+      <select id="f-tc" class="glass-btn" aria-label="Time control">
+        <option value="">All time controls</option><option>bullet</option><option>blitz</option><option>rapid</option><option>daily</option>
+      </select>
+      <select id="f-fam" class="glass-btn" aria-label="Opening"></select>
+      <select id="f-period" class="glass-btn" aria-label="Period">
+        <option value="">All dates</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option>
+        <option value="90">Last 90 days</option><option value="365">Last year</option><option value="custom">Custom dates</option>
+      </select>
+      <span id="custom-dates" hidden>
+        <input type="date" id="f-from" class="glass-btn" aria-label="From"> to <input type="date" id="f-to" class="glass-btn" aria-label="To">
+      </span>
+      <button id="f-clear" class="glass-btn">Clear</button>
+      <a href="index.html" class="glass-btn">Play</a>
+    </div>
+  </header>
+
+  <div class="review-grid">
+    <main class="glass-panel">
+      <div class="tiles" id="tiles"></div>
+      <nav class="tabs" id="tabs">
+        <button data-tab="openings">Openings</button>
+        <button data-tab="tree">Move tree</button>
+        <button data-tab="mistakes">Mistakes</button>
+        <button data-tab="games">Games</button>
+        <button data-tab="drill">Drill</button>
+        <button data-tab="chat">Chat</button>
+      </nav>
+      <div id="view"></div>
+      <section id="drill" hidden>
+        <p id="drill-save" class="bad" hidden>Couldn't save your progress. Is the app server running?</p>
+        <div id="drill-view" aria-live="polite"></div>
+      </section>
+      <section id="chat" hidden>
+        <p id="chat-setup" class="bad" hidden></p>
+        <div id="chat-log" aria-live="polite">
+          <div id="chat-empty">
+            <p class="muted">Ask about your games. Answers use the filters above and the position on the board.</p>
+            <div class="chips">
+              <button class="chip" data-ask="What should I work on first?">What should I work on first?</button>
+              <button class="chip" data-ask="Where do I go wrong in the King's Gambit?">Where do I go wrong in the King's Gambit?</button>
+              <button class="chip" data-ask="How have the last 30 days compared with before?">How have the last 30 days compared?</button>
+              <button class="chip" data-ask="Explain the position on the board. What did I miss?">Explain this position</button>
+            </div>
+          </div>
+        </div>
+        <form id="chat-form">
+          <textarea id="chat-input" class="glass-input" rows="2" placeholder="Ask about your games" aria-label="Message"></textarea>
+          <button id="chat-send" class="glass-btn">Send</button>
+          <button id="chat-new" class="glass-btn" type="button">New chat</button>
+        </form>
+      </section>
+    </main>
+
+    <aside class="glass-panel" id="board-panel">
+      <div id="game-title"></div>
+      <div id="rboard"></div>
+      <div class="nav-row">
+        <button class="glass-btn" data-nav="start" aria-label="Start">⏮</button>
+        <button class="glass-btn" data-nav="prev" aria-label="Back">←</button>
+        <button class="glass-btn" data-nav="next" aria-label="Forward">→</button>
+        <button class="glass-btn" data-nav="end" aria-label="End">⏭</button>
+        <button class="glass-btn" data-nav="flip">Flip</button>
+      </div>
+      <label class="threat-toggle"><input type="checkbox" id="threats"> Show threats and tactics <kbd>T</kbd></label>
+      <div id="hint"></div>
+      <div id="movelist"></div>
+    </aside>
+  </div>
+
+  <script src="../chesscom_games/analysis/review-data.js"></script>
+  <script src="review.js"></script>
+  <script src="drill.js"></script>
+  <script src="chat.js"></script>
+</body>
+</html>

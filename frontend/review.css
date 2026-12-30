@@ -1,0 +1,90 @@
+body.review { display: block; overflow: auto; padding: 1rem 1.5rem; font-size: 15px; }
+.review header { flex-wrap: wrap; gap: 1rem; padding: 1rem 1.5rem; margin-bottom: 1rem; }
+.review a.glass-btn { text-decoration: none; display: inline-block; }
+.review .glass-btn { padding: 0.4rem 0.8rem; font-size: 0.9rem; color-scheme: dark; }
+.review .glass-btn:hover { transform: none; }
+.review option { background: #1e293b; }
+.review button:focus-visible, .review select:focus-visible, .review a:focus-visible,
+.review [tabindex]:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+#f-fam { max-width: 220px; }
+
+.review-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 460px); gap: 1rem; align-items: start; }
+#board-panel { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; padding: 1rem; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+.tile { background: rgba(0, 0, 0, 0.2); border-radius: 8px; padding: 0.7rem 0.9rem; }
+.tile b { display: block; font-size: 1.5rem; font-weight: 600; }
+.tile span, .muted { color: var(--text-muted); font-size: 0.85rem; }
+
+.tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--glass-border); margin-bottom: 1rem; }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--text-muted);
+  font: inherit; padding: 0.5rem 0.9rem; cursor: pointer; }
+.tabs button.on { color: var(--text-main); border-color: var(--accent); }
+
+.scroll { overflow-x: auto; }
+.review table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.review th { text-align: right; font-weight: 400; color: var(--text-muted); font-size: 0.8rem; padding: 0.3rem 0.5rem; white-space: nowrap; }
+.review th[data-sort] { cursor: pointer; }
+.review th.on { color: var(--text-main); }
+.review td { text-align: right; padding: 0.4rem 0.5rem; border-top: 1px solid rgba(255, 255, 255, 0.06); }
+.review th:first-child, .review td:first-child { text-align: left; }
+.review tr.click { cursor: pointer; }
+.review tr.click:hover, .item:hover { background: rgba(255, 255, 255, 0.05); }
+.good { color: #4ade80; } .bad { color: #f87171; }
+.review h2 { font-size: 1rem; font-weight: 600; margin: 1.25rem 0 0.4rem; }
+.review h2:first-child { margin-top: 0; }
+.review p.muted { margin-bottom: 0.6rem; }
+
+.chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.4rem 0 0.8rem; }
+.chip { background: rgba(255, 255, 255, 0.06); border: 1px solid transparent; border-radius: 99px; color: var(--text-main);
+  font: inherit; font-size: 0.85rem; padding: 0.2rem 0.7rem; cursor: pointer; }
+.chip.on { border-color: var(--accent-hover); background: rgba(59, 130, 246, 0.25); }
+
+.item { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid rgba(255, 255, 255, 0.06);
+  color: inherit; font: inherit; padding: 0.55rem 0.5rem; cursor: pointer; }
+.item .line { color: var(--text-muted); font-size: 0.85rem; }
+
+.review .glass-btn.primary { background: var(--accent); border-color: var(--accent); }
+.review .glass-btn:disabled { opacity: 0.4; cursor: default; }
+#drill-view p { margin-bottom: 0.7rem; }
+#drill-view .line { color: var(--text-muted); }
+#drill-view .acts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+.think { display: flex; gap: 1rem; align-items: center; background: rgba(245, 158, 11, 0.12); border-radius: 8px; padding: 0.8rem 1rem; }
+.think b { font-size: 2.2rem; font-weight: 600; min-width: 1.4em; text-align: center; font-variant-numeric: tabular-nums; }
+.think ul { margin: 0.3rem 0 0 1.1rem; }
+.drilling #board-panel > :not(#rboard) { display: none; }
+.drilling #rboard { cursor: pointer; touch-action: none; user-select: none; }
+
+#chat-log { height: max(320px, calc(100vh - 430px)); overflow-y: auto; padding-right: 0.5rem; }
+.msg { margin-bottom: 1rem; line-height: 1.55; overflow-wrap: anywhere; }
+.msg.you { background: rgba(59, 130, 246, 0.2); border-radius: 10px; padding: 0.5rem 0.8rem; margin-left: 15%; white-space: pre-wrap; }
+.msg p { margin-bottom: 0.6rem; }
+.msg ul, .msg ol { margin: 0 0 0.6rem 1.3rem; }
+.msg li { margin-bottom: 0.3rem; }
+.msg .pos { background: none; border: 0; padding: 0; color: var(--accent-hover); font: inherit; cursor: pointer; text-decoration: underline; }
+#chat-form { display: flex; gap: 0.5rem; align-items: flex-end; margin-top: 0.75rem; }
+#chat-input { flex: 1; font: inherit; border-radius: 8px; resize: vertical; }
+
+#game-title { font-size: 0.9rem; margin-bottom: 0.6rem; min-height: 2.6em; }
+#game-title a { color: var(--accent-hover); }
+#rboard { position: relative; width: 100%; aspect-ratio: 1; border-radius: 4px; overflow: hidden; }
+#rboard svg { display: block; width: 100%; height: 100%; }
+.nav-row { display: flex; gap: 0.4rem; margin: 0.7rem 0; }
+.nav-row .glass-btn { flex: 1; }
+.threat-toggle { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+kbd { border: 1px solid var(--glass-border); border-radius: 4px; padding: 0 0.35rem; font-size: 0.75rem; color: var(--text-muted); }
+#hint { margin: 0.6rem 0; font-size: 0.9rem; line-height: 1.5; }
+#hint .dot { display: inline-block; width: 0.65em; height: 0.65em; border-radius: 50%; margin-right: 0.35em; }
+#hint button { background: none; border: 0; color: var(--accent-hover); font: inherit; cursor: pointer; text-align: left; padding: 0; text-decoration: underline; }
+#movelist { font-size: 0.9rem; line-height: 1.8; }
+#movelist button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0 0.25rem; border-radius: 3px; }
+#movelist button.cur { background: var(--accent); }
+#movelist button.err { color: #f87171; font-weight: 600; }
+#movelist button.miss { color: #fbbf24; font-weight: 600; }
+#movelist button.cur.err, #movelist button.cur.miss { color: #fff; }
+
+@media (max-width: 950px) {
+  .review-grid { grid-template-columns: minmax(0, 1fr); }
+  #board-panel { position: static; max-height: none; order: -1; }
+}

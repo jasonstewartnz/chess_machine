@@ -32,5 +32,19 @@ A professional-grade chess engine and analysis tool built with a **Common Lisp**
     ```
 3.  Open `frontend/index.html` in your browser.
 
+## Reviewing Your chess.com Games
+
+```bash
+python3 -m pip install chess                       # once
+python3 scripts/chesscom_download.py USERNAME      # fetch new games
+python3 scripts/analyze_games.py                   # evaluate new positions only
+```
+
+Then open **Game Review** in the app, or `frontend/review.html` directly. `python3 scripts/opening_report.py --since 2026-01-01` prints the same findings as text. Games and cached evaluations live in `chesscom_games/` (gitignored).
+
+The **Drill** tab quizzes you on positions from those games, with replies drawn from what your opponents really played. Progress is saved in `chesscom_games/drill-progress.json`.
+
+The **Chat** tab answers questions about your games using the Claude API. Set `ANTHROPIC_API_KEY` in the shell that starts the server. The server listens on localhost only; set `CHESS_HOST=0.0.0.0` to change that.
+
 ## License
 MIT

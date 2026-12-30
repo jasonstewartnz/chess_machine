@@ -495,17 +495,6 @@ header p {
 input:checked + .slider { background-color: var(--accent); }
 input:checked + .slider:before { transform: translateX(14px); }
 
-.move-item.blunder {
-  color: #ff4d4d;
-  font-weight: bold;
-  text-decoration: underline wavy #ff4d4d;
-}
-
-.move-item.mistake {
-  color: #ffaa00;
-  font-weight: bold;
-}
-
 .best-move-from {
   box-shadow: inset 0 0 10px 5px rgba(255, 215, 0, 0.4);
 }

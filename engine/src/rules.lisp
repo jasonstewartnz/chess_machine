@@ -183,6 +183,11 @@
   "Creates a copy of the state and executes the move for validation."
   (let ((new-state (copy-state state))
         (piece (get-piece state from)))
+    ;; En passant removes a pawn that isn't on the target square
+    (when (and (eq (piece-type piece) :pawn)
+               (/= (sq-x from) (sq-x to))
+               (null (get-piece state to)))
+      (setf (aref (game-state-board new-state) (make-sq (sq-x to) (sq-y from))) nil))
     (setf (aref (game-state-board new-state) to) piece)
     (setf (aref (game-state-board new-state) from) nil)
     new-state))
@@ -202,8 +207,8 @@
                        (push to legal))))
           legal))))
 
-(defun make-move (state from to)
-  "Execute a move on the game state if it is legal."
+(defun make-move (state from to &optional (promotion :queen))
+  "Execute a move on the game state if it is legal. Pawns promote to PROMOTION."
   (let ((piece (get-piece state from))
         (moves (legal-moves state from)))
     (if (member to moves)
@@ -236,10 +241,10 @@
                     (sq-to-algebraic (make-sq (sq-x from) (/ (+ (sq-y from) (sq-y to)) 2)))
                     nil))
           
-          ;; 4. Check for Pawn Promotion (Auto Queen)
+          ;; 4. Check for Pawn Promotion
           (when (and (eq (piece-type piece) :pawn)
                      (or (= (sq-y to) 0) (= (sq-y to) 7)))
-            (setf piece (make-piece :color (piece-color piece) :type :queen)))
+            (setf piece (make-piece :color (piece-color piece) :type promotion)))
             
           ;; 5. Update Castling Rights
           (when (eq (piece-type piece) :king)

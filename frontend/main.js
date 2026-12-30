@@ -1,4 +1,4 @@
-const API_BASE = 'http://localhost:8080';
+const API_BASE = '';
 
 const PIECE_IMAGES = {
   'white-king': 'https://upload.wikimedia.org/wikipedia/commons/4/42/Chess_klt45.svg',
@@ -719,44 +719,3 @@ function clearBestMoveHighlight() {
 // Initial load
 fetchState();
 applyMode(currentMode);
-
-const scanGameBtn = document.getElementById('scan-game-btn');
-scanGameBtn.addEventListener('click', async () => {
-  scanGameBtn.disabled = true;
-  scanGameBtn.textContent = 'Scanning...';
-  try {
-    const res = await fetch(`${API_BASE}/scan-game`);
-    const data = await res.json();
-    if (data.success) {
-      markBlunders(data.analysis);
-    }
-  } catch (err) {
-    console.error(err);
-  } finally {
-    scanGameBtn.disabled = false;
-    scanGameBtn.textContent = 'Tactical Scan';
-  }
-});
-
-function markBlunders(analysis) {
-  // analysis is an array of {score, bestMove}
-  // score is from white's perspective? No, Stockfish uci score is usually from current side.
-  // Wait! My Lisp analyze-position doesn't adjust for side.
-  // PGN analyze-position returns the raw cp score.
-  
-  const moveElements = document.querySelectorAll('.move-item');
-  for (let i = 0; i < moveElements.length; i++) {
-    const prev = analysis[i].score;
-    const curr = analysis[i+1].score;
-    
-    if (prev !== null && curr !== null) {
-      const diff = Math.abs(curr - prev);
-      if (diff > 200) {
-        moveElements[i].classList.add('blunder');
-        moveElements[i].title = `Blunder! Eval dropped by ${(diff/100).toFixed(1)}`;
-      } else if (diff > 100) {
-        moveElements[i].classList.add('mistake');
-      }
-    }
-  }
-}

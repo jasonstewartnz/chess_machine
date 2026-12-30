@@ -175,7 +175,7 @@
         (progn
           (setf *current-game-moves* (cdr (assoc :moves game)))
           (setf *current-state* (initial-board))
-          (cl-json:encode-json-to-string `((:success . t) (:moveCount . ,(length *current-game-moves*)))))
+          (cl-json:encode-json-to-string `((:success . t) (:move-count . ,(length *current-game-moves*)))))
         (cl-json:encode-json-to-string '((:error . "Invalid game index"))))))
 
 (hunchentoot:define-easy-handler (game-move-handler :uri "/game-move") (index)
@@ -183,15 +183,8 @@
   (setf (hunchentoot:content-type*) "application/json")
   (let ((idx (parse-integer index)))
     (if (and *current-game-moves* (>= idx 0) (< idx (length *current-game-moves*)))
-        (let* ((move (nth idx *current-game-moves*))
-               (from (first move))
-               (to (second move)))
-          ;; Apply move to *current-state*
-          (let ((piece (aref (game-state-board *current-state*) from)))
-            (setf (aref (game-state-board *current-state*) from) nil)
-            (setf (aref (game-state-board *current-state*) to) piece)
-            (setf (game-state-active-color *current-state*) 
-                  (if (eq (game-state-active-color *current-state*) :white) :black :white)))
+        (progn
+          (apply-move *current-state* (nth idx *current-game-moves*))
           (cl-json:encode-json-to-string `((:success . t) (:state . ,(game-state-to-alist *current-state*)))))
         (cl-json:encode-json-to-string '((:error . "Invalid move index"))))))
 
@@ -225,16 +218,9 @@
          (result (analyze-position target-fen)))
     (cl-json:encode-json-to-string 
      `((:success . t)
-       (:score . ,(getf result :score))
-       (:bestMove . ,(getf result :best-move))))))
-
-(hunchentoot:define-easy-handler (scan-game-handler :uri "/scan-game") ()
-  (handle-cors)
-  (setf (hunchentoot:content-type*) "application/json")
-  (if *current-game-moves*
-      (let ((analysis (scan-game *current-game-moves*)))
-        (cl-json:encode-json-to-string `((:success . t) (:analysis . ,analysis))))
-      (cl-json:encode-json-to-string '((:error . "No game loaded")))))
+       (:score . ,(getf result :score))   ; White's point of view; +-10000 is mate
+       (:best-move . ,(getf result :best-move))
+       (:pv . ,(getf result :pv))))))
 
 (defun start-server (&key (port 8080))
   (when *acceptor*
@@ -255,8 +241,19 @@
   (push (hunchentoot:create-static-file-dispatcher-and-handler 
          "/main.js" (merge-pathnames "frontend/main.js" *default-pathname-defaults*))
         hunchentoot:*dispatch-table*)
+  (dolist (route '(("/review.html" "frontend/review.html")
+                   ("/review.css" "frontend/review.css")
+                   ("/review.js" "frontend/review.js")
+                   ("/chat.js" "frontend/chat.js")
+                   ("/drill.js" "frontend/drill.js")
+                   ("/chesscom_games/analysis/review-data.js" "chesscom_games/analysis/review-data.js")))
+    (push (hunchentoot:create-static-file-dispatcher-and-handler
+           (first route) (merge-pathnames (second route) *default-pathname-defaults*))
+          hunchentoot:*dispatch-table*))
         
-  (setf *acceptor* (make-instance 'hunchentoot:easy-acceptor :port port))
+  (setf *acceptor* (make-instance 'hunchentoot:easy-acceptor :port port
+                                    ;; Local only by default: /chat spends the API key.
+                                    :address (or (uiop:getenv "CHESS_HOST") "127.0.0.1")))
   (hunchentoot:start *acceptor*)
   (format t "Chess engine server started on port ~A~%" port))
 
