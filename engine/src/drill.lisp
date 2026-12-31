@@ -1,14 +1,12 @@
 (in-package :chess-engine)
 
-;;; Drill progress, kept in the project so it survives browser resets.
+;;; Drill progress and bookmarks, kept in the project so they survive browser resets.
 
-(defun drill-progress-path ()
-  (merge-pathnames "chesscom_games/drill-progress.json" *default-pathname-defaults*))
-
-;; Like /chat: no CORS headers and JSON only, so other websites can't write here.
-(hunchentoot:define-easy-handler (drill-progress-handler :uri "/drill-progress") ()
+(defun saved-json (name)
+  "Serves chesscom_games/NAME on GET and replaces it on POST.
+Like /chat: no CORS headers and JSON only, so other websites can't write here."
   (setf (hunchentoot:content-type*) "application/json")
-  (let ((path (drill-progress-path)))
+  (let ((path (merge-pathnames (format nil "chesscom_games/~A" name) *default-pathname-defaults*)))
     (cond
       ((eq (hunchentoot:request-method*) :get)
        (if (probe-file path) (read-file-into-byte-vector path) "{}"))
@@ -20,3 +18,9 @@
          (write-byte-vector-into-file (hunchentoot:raw-post-data :force-binary t) temp :if-exists :supersede)
          (uiop:rename-file-overwriting-target temp path)
          "{\"saved\":true}")))))
+
+(hunchentoot:define-easy-handler (drill-progress-handler :uri "/drill-progress") ()
+  (saved-json "drill-progress.json"))
+
+(hunchentoot:define-easy-handler (bookmarks-handler :uri "/bookmarks") ()
+  (saved-json "bookmarks.json"))

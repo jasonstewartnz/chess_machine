@@ -155,3 +155,55 @@
   (destructuring-bind (from to &optional (promotion :queen)) move
     (or (make-move state from to promotion)
         (error "Illegal move: ~A~A" (sq-to-algebraic from) (sq-to-algebraic to)))))
+
+(defun move-to-san (state move)
+  "SAN for MOVE, a list (from to [promotion]), which must be legal on STATE."
+  (destructuring-bind (from to &optional promotion) move
+    (let* ((type (piece-type (get-piece state from)))
+           ;; Moves made on the board promote to a queen without saying so.
+           (promotion (or promotion (and (eq type :pawn) (member (sq-y to) '(0 7)) :queen)))
+           (color (piece-color (get-piece state from)))
+           (capture (or (get-piece state to)
+                        (and (eq type :pawn) (/= (sq-x from) (sq-x to)))))
+           (rivals (remove from (find-candidates state type color to nil)))
+           (after (copy-state state)))
+      (apply-move after move)
+      (format nil "~A~A"
+              (if (and (eq type :king) (= (abs (- from to)) 2))
+                  (if (> to from) "O-O" "O-O-O")
+                  (format nil "~A~A~A~A~@[=~A~]"
+                          (piece-letter type)
+                          (cond ((eq type :pawn) (if capture (subseq (sq-to-algebraic from) 0 1) ""))
+                                ((null rivals) "")
+                                ((notany (lambda (r) (= (sq-x r) (sq-x from))) rivals)
+                                 (subseq (sq-to-algebraic from) 0 1))
+                                ((notany (lambda (r) (= (sq-y r) (sq-y from))) rivals)
+                                 (subseq (sq-to-algebraic from) 1))
+                                (t (sq-to-algebraic from)))
+                          (if capture "x" "")
+                          (sq-to-algebraic to)
+                          (when promotion (piece-letter promotion))))
+              (case (get-game-status after) (:check "+") (:checkmate "#") (t ""))))))
+
+(defun piece-letter (type)
+  (ecase type (:pawn "") (:knight "N") (:bishop "B") (:rook "R") (:queen "Q") (:king "K")))
+
+(defun moves-to-san (moves)
+  "SAN for a game's parsed moves, from the starting position."
+  (let ((*game-mode* :game)
+        (state (initial-board)))
+    (loop for move in moves
+          collect (move-to-san state move)
+          do (apply-move state move))))
+
+(defun uci-line-to-san (fen line)
+  "Converts an engine line such as \"e2e4 e7e5\" to a list of SAN moves."
+  (let ((*game-mode* :game)
+        (state (parse-fen fen)))
+    (loop for uci in (remove "" (uiop:split-string line) :test #'string=)
+          for move = (list* (parse-algebraic (subseq uci 0 2))
+                            (parse-algebraic (subseq uci 2 4))
+                            (when (> (length uci) 4)
+                              (list (identify-piece-type (string-upcase (subseq uci 4))))))
+          collect (move-to-san state move)
+          do (apply-move state move))))

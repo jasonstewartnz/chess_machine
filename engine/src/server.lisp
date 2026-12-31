@@ -33,17 +33,15 @@
              (to-sq (parse-integer to))
              (is-legal (member to-sq (legal-moves *current-state* from-sq))))
         (if is-legal
-            (let ((san "move")
-                  (active (game-state-active-color *current-state*))
-                  (fullmove (game-state-fullmove *current-state*))
+            (let ((san (move-to-san *current-state* (list from-sq to-sq)))
                   (old-state (copy-state *current-state*)))
               (make-move *current-state* from-sq to-sq)
               (push old-state *state-history*)
-              ;; (append-move-to-log san active fullmove)
               (let ((state-alist (game-state-to-alist *current-state*)))
                 (push `(:status . ,(string-downcase (symbol-name (get-game-status *current-state*)))) state-alist)
                 (cl-json:encode-json-to-string 
                  `((:success . t)
+                   (:san . ,san)
                    (:state . ,state-alist)))))
             (cl-json:encode-json-to-string '((:success . nil)))))
       (cl-json:encode-json-to-string '((:error . "Missing from or to parameters")))))
@@ -175,7 +173,8 @@
         (progn
           (setf *current-game-moves* (cdr (assoc :moves game)))
           (setf *current-state* (initial-board))
-          (cl-json:encode-json-to-string `((:success . t) (:move-count . ,(length *current-game-moves*)))))
+          (cl-json:encode-json-to-string `((:success . t) (:move-count . ,(length *current-game-moves*))
+                                            (:moves . ,(moves-to-san *current-game-moves*)))))
         (cl-json:encode-json-to-string '((:error . "Invalid game index"))))))
 
 (hunchentoot:define-easy-handler (game-move-handler :uri "/game-move") (index)
@@ -220,7 +219,8 @@
      `((:success . t)
        (:score . ,(getf result :score))   ; White's point of view; +-10000 is mate
        (:best-move . ,(getf result :best-move))
-       (:pv . ,(getf result :pv))))))
+       (:pv . ,(getf result :pv))
+       (:line . ,(format nil "~{~A~^ ~}" (uci-line-to-san target-fen (or (getf result :pv) ""))))))))
 
 (defun static-file-dispatcher (uri path)
   "Serves PATH at URI. no-cache makes the browser check for a newer file on every load;
@@ -245,7 +245,7 @@ unchanged files still come from its cache."
                    ("/style.css" "frontend/style.css")
                    ("/main.js" "frontend/main.js")
                    ("/review.html" "frontend/review.html")
-                   ("/review.css" "frontend/review.css")
+                   ("/bookmarks.js" "frontend/bookmarks.js")
                    ("/review.js" "frontend/review.js")
                    ("/chat.js" "frontend/chat.js")
                    ("/drill.js" "frontend/drill.js")

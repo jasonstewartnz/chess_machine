@@ -3,45 +3,66 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Game Review</title>
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="review.css">
+  <title>Chess Machine: Review</title>
+  <link rel="stylesheet" href="style.css?v=9">
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
 </head>
-<body class="review">
-  <header class="glass-panel">
-    <h1>Game Review</h1>
-    <div class="filters" id="filters">
-      <select id="f-color" class="glass-btn" aria-label="Color">
-        <option value="">Both colors</option><option value="w">White</option><option value="b">Black</option>
-      </select>
-      <select id="f-tc" class="glass-btn" aria-label="Time control">
-        <option value="">All time controls</option><option>bullet</option><option>blitz</option><option>rapid</option><option>daily</option>
-      </select>
-      <select id="f-fam" class="glass-btn" aria-label="Opening"></select>
-      <select id="f-period" class="glass-btn" aria-label="Period">
-        <option value="">All dates</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option>
-        <option value="90">Last 90 days</option><option value="365">Last year</option><option value="custom">Custom dates</option>
-      </select>
-      <span id="custom-dates" hidden>
-        <input type="date" id="f-from" class="glass-btn" aria-label="From"> to <input type="date" id="f-to" class="glass-btn" aria-label="To">
-      </span>
-      <button id="f-clear" class="glass-btn">Clear</button>
-      <a href="index.html" class="glass-btn">Play</a>
-    </div>
+<body>
+  <header class="site-header glass-panel">
+    <a class="brand" href="index.html">Chess Machine</a>
+    <nav class="tabs" id="tabs">
+      <a href="index.html">Board</a>
+      <a href="review.html#openings" data-tab="openings">Openings</a>
+      <a href="review.html#tree" data-tab="tree">Move tree</a>
+      <a href="review.html#mistakes" data-tab="mistakes">Mistakes</a>
+      <a href="review.html#games" data-tab="games">Games</a>
+      <a href="review.html#drill" data-tab="drill">Drill</a>
+      <a href="review.html#bookmarks" data-tab="bookmarks">Bookmarks</a>
+      <a href="review.html#chat" data-tab="chat">Chat</a>
+    </nav>
   </header>
 
-  <div class="review-grid">
+  <div class="split">
+    <aside class="glass-panel" id="board-panel">
+      <button id="drill-back" class="glass-btn primary" hidden>← Back to drill</button>
+      <div id="game-title"></div>
+      <div id="rboard"></div>
+      <div id="drill-nav" class="nav-row"></div>
+      <div class="nav-row">
+        <button class="glass-btn" data-nav="start" aria-label="Start">⏮</button>
+        <button class="glass-btn" data-nav="prev" aria-label="Back">←</button>
+        <button class="glass-btn" data-nav="next" aria-label="Forward">→</button>
+        <button class="glass-btn" data-nav="end" aria-label="End">⏭</button>
+        <button class="glass-btn" data-nav="flip">Flip</button>
+      </div>
+      <div class="nav-row">
+        <a class="glass-btn" id="replay-analyze" target="chess-analyzer">Analyze</a>
+        <button class="glass-btn" id="replay-bookmark">Bookmark</button>
+      </div>
+      <label class="threat-toggle"><input type="checkbox" id="threats"> Show threats and tactics <kbd>T</kbd></label>
+      <div id="hint"></div>
+      <div id="movelist"></div>
+    </aside>
+
     <main class="glass-panel">
+      <div class="toolbar" id="filters">
+        <select id="f-color" class="glass-btn" aria-label="Color">
+          <option value="">Both colors</option><option value="w">White</option><option value="b">Black</option>
+        </select>
+        <select id="f-tc" class="glass-btn" aria-label="Time control">
+          <option value="">All time controls</option><option>bullet</option><option>blitz</option><option>rapid</option><option>daily</option>
+        </select>
+        <select id="f-fam" class="glass-btn" aria-label="Opening"></select>
+        <select id="f-period" class="glass-btn" aria-label="Period">
+          <option value="">All dates</option><option value="7">Last 7 days</option><option value="30">Last 30 days</option>
+          <option value="90">Last 90 days</option><option value="365">Last year</option><option value="custom">Custom dates</option>
+        </select>
+        <span id="custom-dates" hidden>
+          <input type="date" id="f-from" class="glass-btn" aria-label="From"> to <input type="date" id="f-to" class="glass-btn" aria-label="To">
+        </span>
+        <button id="f-clear" class="glass-btn">Clear</button>
+      </div>
       <div class="tiles" id="tiles"></div>
-      <nav class="tabs" id="tabs">
-        <button data-tab="openings">Openings</button>
-        <button data-tab="tree">Move tree</button>
-        <button data-tab="mistakes">Mistakes</button>
-        <button data-tab="games">Games</button>
-        <button data-tab="drill">Drill</button>
-        <button data-tab="chat">Chat</button>
-      </nav>
       <div id="view"></div>
       <section id="drill" hidden>
         <p id="drill-save" class="bad" hidden>Couldn't save your progress. Is the app server running?</p>
@@ -67,28 +88,12 @@
         </form>
       </section>
     </main>
-
-    <aside class="glass-panel" id="board-panel">
-      <button id="drill-back" class="glass-btn primary" hidden>← Back to drill</button>
-      <div id="game-title"></div>
-      <div id="rboard"></div>
-      <div id="drill-nav" class="nav-row"></div>
-      <div class="nav-row">
-        <button class="glass-btn" data-nav="start" aria-label="Start">⏮</button>
-        <button class="glass-btn" data-nav="prev" aria-label="Back">←</button>
-        <button class="glass-btn" data-nav="next" aria-label="Forward">→</button>
-        <button class="glass-btn" data-nav="end" aria-label="End">⏭</button>
-        <button class="glass-btn" data-nav="flip">Flip</button>
-      </div>
-      <label class="threat-toggle"><input type="checkbox" id="threats"> Show threats and tactics <kbd>T</kbd></label>
-      <div id="hint"></div>
-      <div id="movelist"></div>
-    </aside>
   </div>
 
   <script src="../chesscom_games/analysis/review-data.js"></script>
-  <script src="review.js"></script>
-  <script src="drill.js"></script>
-  <script src="chat.js"></script>
+  <script src="bookmarks.js?v=9"></script>
+  <script src="review.js?v=9"></script>
+  <script src="drill.js?v=9"></script>
+  <script src="chat.js?v=9"></script>
 </body>
 </html>

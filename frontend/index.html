@@ -3,27 +3,26 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Premium Chess</title>
-  <link rel="stylesheet" href="style.css?v=2">
+  <title>Chess Machine</title>
+  <link rel="stylesheet" href="style.css?v=9">
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
 </head>
 <body>
-  <div class="app-container">
-    <header class="glass-panel">
-      <h1>Chess Engine</h1>
-      <p>Lisp Backend &bull; Vanilla JS Frontend</p>
-      <div class="controls">
-        <button id="reset-btn" class="glass-btn">New Game</button>
-        <button id="undo-btn" class="glass-btn">Undo</button>
-        <button id="clear-board-btn" class="glass-btn explore-only" style="display: none;">Clear Board</button>
-        <select id="mode-select" class="glass-btn">
-          <option value="game">Game Mode</option>
-          <option value="explore">Explore Mode</option>
-        </select>
-        <a href="review.html" class="glass-btn" style="text-decoration: none;">Game Review</a>
-      </div>
-    </header>
-    
+  <header class="site-header glass-panel">
+    <a class="brand" href="index.html">Chess Machine</a>
+    <nav class="tabs" id="tabs">
+      <a href="index.html" class="on">Board</a>
+      <a href="review.html#openings" data-tab="openings">Openings</a>
+      <a href="review.html#tree" data-tab="tree">Move tree</a>
+      <a href="review.html#mistakes" data-tab="mistakes">Mistakes</a>
+      <a href="review.html#games" data-tab="games">Games</a>
+      <a href="review.html#drill" data-tab="drill">Drill</a>
+      <a href="review.html#bookmarks" data-tab="bookmarks">Bookmarks</a>
+      <a href="review.html#chat" data-tab="chat">Chat</a>
+    </nav>
+  </header>
+
+  <div class="split">
     <main class="board-container glass-panel">
       <div class="player-info" id="black-player-info">
         <span class="player-name">Black</span>
@@ -49,19 +48,36 @@
     </main>
 
     <aside class="info-panel glass-panel">
-      <h2>Game Status</h2>
+      <div class="toolbar">
+        <button id="reset-btn" class="glass-btn">New game</button>
+        <button id="undo-btn" class="glass-btn">Undo</button>
+        <button id="flip-btn" class="glass-btn">Flip</button>
+        <button id="bookmark-btn" class="glass-btn">Bookmark</button>
+        <select id="mode-select" class="glass-btn" aria-label="Mode">
+          <option value="game">Game mode</option>
+          <option value="explore">Explore mode</option>
+        </select>
+        <button id="clear-board-btn" class="glass-btn explore-only" style="display: none;">Clear board</button>
+      </div>
+      <div id="source" hidden></div>
       <div id="status-indicator">White to move</div>
+
+      <div class="nav-controls" id="nav-controls" style="display: none;">
+        <button id="prev-move-btn" class="glass-btn" aria-label="Back one move">←</button>
+        <span id="move-index">0 / 0</span>
+        <button id="next-move-btn" class="glass-btn" aria-label="Forward one move">→</button>
+      </div>
 
       <div class="settings-section">
         <h3>Analysis</h3>
         <div class="button-group">
-          <button id="analyze-btn" class="glass-btn small">Analyze Position</button>
+          <button id="analyze-btn" class="glass-btn small">Analyze position</button>
         </div>
       </div>
 
-      <div class="moves-history" id="moves-history">
-        <!-- Move history -->
-      </div>
+      <div id="best-line" hidden></div>
+
+      <div class="moves-history" id="moves-history"></div>
 
       <div class="fen-container">
         <h3>Position (FEN)</h3>
@@ -72,26 +88,34 @@
         </div>
       </div>
       <section class="pgn-container">
-        <h3>Game Navigation</h3>
-        <textarea id="pgn-input" placeholder="Paste PGN here..."></textarea>
-        <div class="pgn-controls">
-          <input type="file" id="pgn-file-input" style="display: none;" accept=".pgn">
-          <button id="browse-pgn-btn" class="glass-btn">Browse Files</button>
-          <button id="load-pgn-btn" class="glass-btn">Load Paste</button>
+        <h3>Load a game</h3>
+        <div class="chips" id="load-from">
+          <button class="chip on" data-from="games">My games</button>
+          <button class="chip" data-from="bookmarks">Bookmarks</button>
+          <button class="chip" data-from="pgn">PGN</button>
         </div>
-        <div id="game-list-container" class="game-list" style="display: none;">
-          <h4>Select Game</h4>
-          <ul id="game-list"></ul>
+        <div id="from-games">
+          <input id="game-search" class="glass-input" type="search" placeholder="Game ID, chess.com link, opponent, opening or date" aria-label="Search my games">
+          <div id="game-results" class="results"></div>
         </div>
-        <div class="nav-controls" id="nav-controls" style="display: none;">
-          <button id="prev-move-btn" class="glass-btn">←</button>
-          <span id="move-index">0 / 0</span>
-          <button id="next-move-btn" class="glass-btn">→</button>
+        <div id="from-bookmarks" class="results" hidden></div>
+        <div id="from-pgn" hidden>
+          <textarea id="pgn-input" placeholder="Paste PGN here..."></textarea>
+          <div class="pgn-controls">
+            <input type="file" id="pgn-file-input" style="display: none;" accept=".pgn">
+            <button id="browse-pgn-btn" class="glass-btn">Browse files</button>
+            <button id="load-pgn-btn" class="glass-btn">Load paste</button>
+          </div>
+          <div id="game-list-container" class="game-list" style="display: none;">
+            <h4>Select Game</h4>
+            <ul id="game-list"></ul>
+          </div>
         </div>
       </section>
     </aside>
   </div>
-  
-  <script src="main.js?v=2"></script>
+
+  <script src="bookmarks.js?v=9"></script>
+  <script src="main.js?v=9"></script>
 </body>
 </html>

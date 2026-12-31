@@ -172,11 +172,21 @@ async function fetchLegalMoves(sq) {
   try {
     const res = await fetch(`${API_BASE}/legal-moves?sq=${sq}`);
     const data = await res.json();
+    if (selectedSquare !== sq) return;    // already moved or picked another piece
     legalMoves = data.moves || [];
-    renderBoard();
+    markMoves();
   } catch (err) {
     console.error(err);
   }
+}
+
+// Marks the selected piece and its moves in place. Redrawing the board here would
+// remove the piece being dragged and cancel the drag.
+function markMoves() {
+  [...boardEl.children].forEach((el, i) => {
+    el.classList.toggle('selected', i === selectedSquare);
+    el.classList.toggle('valid-move', legalMoves.includes(i));
+  });
 }
 
 async function makeMove(from, to) {
@@ -194,6 +204,9 @@ async function makeMove(from, to) {
       renderBoard();
       updateStatus();
       updateCaptured();
+      sideMoves.push(data.san);
+      updateMoveDisplay();
+      positionChanged();
     }
   } catch (err) {
     console.error(err);
@@ -233,6 +246,9 @@ async function resetGame() {
     legalMoves = [];
     renderBoard();
     updateStatus();
+    unloadGame();
+    fromStart = true;
+    positionChanged();
   } catch (err) {
     console.error(err);
   }
@@ -248,6 +264,9 @@ async function undoGame() {
       legalMoves = [];
       renderBoard();
       updateStatus();
+      sideMoves.pop();
+      updateMoveDisplay();
+      positionChanged();
     }
   } catch (err) {
     console.error(err);
@@ -411,6 +430,9 @@ function renderBoard() {
       pEl.addEventListener('dragend', () => {
         pEl.classList.remove('dragging');
         sqEl.classList.remove('drag-over');
+        selectedSquare = null;
+        legalMoves = [];
+        markMoves();
       });
 
       sqEl.appendChild(pEl);
@@ -481,7 +503,8 @@ function renderBoard() {
 }
 
 resetBtn.addEventListener('click', resetGame);
-undoBtn.addEventListener('click', undoGame);
+// On a loaded game, Undo steps back through it like ←.
+undoBtn.addEventListener('click', () => (gameMoveCount ? previousMove() : undoGame()));
 clearBoardBtn.addEventListener('click', clearBoard);
 
 // Drag OFF board to remove (Explore mode)
@@ -516,6 +539,9 @@ async function loadFen(fen) {
       renderBoard();
       updateStatus();
       updateCaptured();
+      unloadGame();
+      fromStart = false;
+      positionChanged();
     } else {
       alert('Invalid FEN');
     }
@@ -526,16 +552,34 @@ async function loadFen(fen) {
 
 loadFenBtn.addEventListener('click', () => loadFen(fenInput.value.trim()));
 
-// Opened from a drill: index.html?fen=...&move=e2e4 loads the position, plays the move
-// if there is one (so Undo goes back to the drill position), and analyzes it.
-async function openFromLink(params) {
-  const square = (name) => (8 - Number(name[1])) * 8 + name.charCodeAt(0) - 97;
-  const move = params.get('move');
-  await loadFen(params.get('fen'));
-  if (move) await makeMove(square(move.slice(0, 2)), square(move.slice(2, 4)));
-  history.replaceState(null, '', location.pathname);   // so a reload keeps later moves
-  await fetchState();
-  await runAnalysis();
+// Shows a place (see bookmarks.js): loads its moves, goes to the position after ply of
+// them, and analyzes each position along the way.
+async function openPlace({ moves = [], ply = 0, fen = '', title = '', game = '', flip = false }) {
+  await fetch(`${API_BASE}/set-mode?mode=game`, { method: 'POST' });
+  if (fen) await loadFen(fen);
+  else {
+    await resetGame();
+    if (moves.length) {
+      const pgn = moves.map((san, i) => (i % 2 === 0 ? `${i / 2 + 1}. ` : '') + san).join(' ');
+      await loadPgn(`[Event "Review"]\n\n${pgn}`);
+      await selectGame(0);
+    }
+  }
+  source = { title, game };
+  showSource();
+  setFlip(flip);
+  autoAnalyze = true;
+  if (fen) await fetchState();
+  if (fen) runAnalysis();
+  else await goToMove(ply);
+}
+
+// index.html?moves=...&ply=..., from the review page.
+function openFromLink(params) {
+  return openPlace({
+    moves: (params.get('moves') || '').split(' ').filter(Boolean), ply: Number(params.get('ply')) || 0, fen: params.get('fen') || '',
+    title: params.get('title') || '', game: params.get('game') || '', flip: params.has('flip'),
+  });
 }
 
 // PGN Navigation
@@ -614,53 +658,142 @@ async function selectGame(index) {
     if (data.success) {
       gameMoveCount = data.moveCount;
       currentMoveIndex = -1;
-      navControls.style.display = 'flex';
+      sideMoves = [];
+      loadedMoves = data.moves || [];
+      fromStart = true;
+      source = {};
+      showSource();
       gameListContainer.style.display = 'none';
       updateMoveDisplay();
-      fetchState();
+      await fetchState();
     }
   } catch (err) {
     console.error(err);
   }
 }
 
-prevMoveBtn.addEventListener('click', async () => {
-  if (currentMoveIndex < 0) return;
-  
-  // To go back, we reset and move forward to index-1
-  // This is a simple implementation; ideally server would support undo
-  currentMoveIndex--;
-  if (currentMoveIndex === -1) {
-    await fetch(`${API_BASE}/reset`, { method: 'POST' });
-  } else {
-    // Replay from start to currentMoveIndex
-    await fetch(`${API_BASE}/reset`, { method: 'POST' });
-    for (let i = 0; i <= currentMoveIndex; i++) {
-      await fetch(`${API_BASE}/game-move?index=${i}`, { method: 'POST' });
-    }
-  }
-  updateMoveDisplay();
-  fetchState();
-});
+// SAN of moves I've made by hand since leaving the loaded game. Undo and ← take these back first.
+let sideMoves = [];
+let loadedMoves = [];       // SAN of the loaded game
+let fromStart = false;      // the moves above lead here from the starting position
+let source = {};            // { title, game } when opened from the review page
+let autoAnalyze = false;    // analyze every position; on when opened from a drill
 
-nextMoveBtn.addEventListener('click', async () => {
-  if (currentMoveIndex >= gameMoveCount - 1) return;
-  
-  currentMoveIndex++;
+// Shows the loaded game after n moves.
+async function goToMove(n) {
   try {
-    const res = await fetch(`${API_BASE}/game-move?index=${currentMoveIndex}`, { method: 'POST' });
-    const data = await res.json();
-    if (data.success) {
-      updateMoveDisplay();
-      fetchState();
+    if (sideMoves.length || n < currentMoveIndex + 1) {
+      await fetch(`${API_BASE}/reset`, { method: 'POST' });
+      currentMoveIndex = -1;
+      sideMoves = [];
+    }
+    while (currentMoveIndex + 1 < n) {
+      const res = await fetch(`${API_BASE}/game-move?index=${currentMoveIndex + 1}`, { method: 'POST' });
+      if (!(await res.json()).success) break;
+      currentMoveIndex++;
     }
   } catch (err) {
     console.error(err);
   }
+  updateMoveDisplay();
+  await fetchState();
+  positionChanged();
+}
+
+async function previousMove() {
+  if (sideMoves.length) await undoGame();
+  else if (currentMoveIndex >= 0) await goToMove(currentMoveIndex);
+}
+
+async function nextMove() {
+  if (!sideMoves.length && currentMoveIndex < gameMoveCount - 1) await goToMove(currentMoveIndex + 2);
+}
+
+prevMoveBtn.addEventListener('click', previousMove);
+nextMoveBtn.addEventListener('click', nextMove);
+document.addEventListener('keydown', (e) => {
+  if (!(gameMoveCount || sideMoves.length) || document.querySelector('dialog[open]') || e.target.matches('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === 'ArrowLeft') previousMove();
+  else if (e.key === 'ArrowRight') nextMove();
+  else return;
+  e.preventDefault();
 });
 
 function updateMoveDisplay() {
-  moveIndexDisplay.textContent = `${currentMoveIndex + 1} / ${gameMoveCount}`;
+  const side = sideMoves.length;
+  navControls.style.display = gameMoveCount || side ? 'flex' : 'none';
+  moveIndexDisplay.textContent = gameMoveCount ? `${currentMoveIndex + 1} / ${gameMoveCount}${side ? ` +${side}` : ''}` : `${side}`;
+  nextMoveBtn.disabled = side > 0 || currentMoveIndex >= gameMoveCount - 1;
+  prevMoveBtn.disabled = !side && currentMoveIndex < 0;
+  const list = document.getElementById('moves-history');
+  list.replaceChildren();
+  loadedMoves.forEach((san, i) => {
+    if (i % 2 === 0) list.append(`${i / 2 + 1}.`);
+    const button = document.createElement('button');
+    button.textContent = san;
+    button.classList.toggle('current', i === currentMoveIndex);
+    button.onclick = () => goToMove(i + 1);
+    list.append(button);
+  });
+  if (side) {
+    const line = document.createElement('div');
+    line.className = 'side-moves';
+    line.textContent = gameMoveCount ? `Your line: ${sideMoves.join(' ')}` : sideMoves.join(' ');
+    list.append(line);
+  }
+}
+
+// Forget the loaded game, for when the board is set some other way.
+function unloadGame() {
+  gameMoveCount = 0;
+  currentMoveIndex = -1;
+  sideMoves = [];
+  loadedMoves = [];
+  source = {};
+  showSource();
+  updateMoveDisplay();
+}
+
+// Where the position came from, with a way back to the review page.
+function showSource() {
+  const el = document.getElementById('source');
+  el.hidden = !source.title;
+  el.replaceChildren();
+  if (!source.title) return;
+  el.append(source.title);
+  if (source.game) {
+    const link = document.createElement('a');
+    link.href = `review.html#game=${encodeURIComponent(source.game)}`;
+    link.textContent = `game ${source.game}`;
+    el.append(', ', link);
+  }
+}
+
+function setFlip(on) {
+  document.querySelector('.board-container').classList.toggle('flipped', on);
+}
+document.getElementById('flip-btn').addEventListener('click', () => {
+  setFlip(!document.querySelector('.board-container').classList.contains('flipped'));
+});
+
+document.getElementById('bookmark-btn').addEventListener('click', () => {
+  const place = { ...source, flip: document.querySelector('.board-container').classList.contains('flipped') };
+  if (!fromStart || currentMode === 'explore') place.fen = gameState.fen;
+  else {
+    const played = loadedMoves.slice(0, currentMoveIndex + 1);
+    // On the game itself keep the rest of it too; on my own line keep that line.
+    place.moves = sideMoves.length ? [...played, ...sideMoves] : loadedMoves;
+    place.ply = played.length + sideMoves.length;
+  }
+  Bookmarks.edit(place);
+});
+
+// The old evaluation no longer applies.
+function positionChanged() {
+  document.getElementById('best-line').hidden = true;
+  clearBestMoveHighlight();
+  fenInput.value = gameState.fen;
+  if (autoAnalyze) runAnalysis();
 }
 
 const analyzeBtn = document.getElementById('analyze-btn');
@@ -672,20 +805,26 @@ analyzeBtn.addEventListener('click', () => {
 });
 
 async function runAnalysis() {
+  const fen = gameState.fen;
   analyzeBtn.disabled = true;
   analyzeBtn.textContent = 'Analyzing...';
   try {
-    const res = await fetch(`${API_BASE}/analyze`);
+    const res = await fetch(`${API_BASE}/analyze?fen=${encodeURIComponent(fen)}`);
     const data = await res.json();
-    if (data.success) {
+    if (data.success && gameState.fen === fen) {    // the board may have moved on
       updateEvalBar(data.score);
       highlightBestMove(data.bestMove);
+      const line = document.getElementById('best-line');
+      line.hidden = !data.line;
+      line.textContent = data.line ? `Best line (${evalText.textContent}): ${data.line}` : '';
     }
   } catch (err) {
     console.error(err);
   } finally {
-    analyzeBtn.disabled = false;
-    analyzeBtn.textContent = 'Analyze Position';
+    if (gameState.fen === fen) {
+      analyzeBtn.disabled = false;
+      analyzeBtn.textContent = 'Analyze position';
+    }
   }
 }
 
@@ -730,8 +869,77 @@ function clearBestMoveHighlight() {
   });
 }
 
+// ---------- load a game ----------
+const { esc } = Bookmarks;
+const resultsEl = document.getElementById('game-results');
+const searchEl = document.getElementById('game-search');
+const savedEl = document.getElementById('from-bookmarks');
+let myGames = null;      // loaded when the search is first used, since the file is large
+let savedPlaces = [];
+
+function loadMyGames() {
+  resultsEl.innerHTML = '<p class="muted">Loading your games…</p>';
+  const script = document.createElement('script');
+  script.src = '../chesscom_games/analysis/review-data.js';
+  script.onload = () => {
+    myGames = window.REVIEW_DATA.games.slice().sort((a, b) => b.t - a.t);
+    showMyGames();
+  };
+  script.onerror = () => {
+    script.remove();
+    resultsEl.innerHTML = '<p class="muted">No games found. Run scripts/analyze_games.py first.</p>';
+  };
+  document.head.append(script);
+}
+
+function showMyGames() {
+  const found = Bookmarks.findGames(searchEl.value, myGames), shown = found.slice(0, 50);
+  resultsEl.innerHTML = shown.map((g) => `<button class="item" data-game="${myGames.indexOf(g)}">${esc(g.name)}
+    <div class="line">${g.c === 'w' ? 'White' : 'Black'} vs ${esc(g.opp)} (${g.or}), ${new Date(g.t * 1000).toLocaleDateString()}, ${g.tc}, ${Bookmarks.won(g)} · ${esc(Bookmarks.gameId(g))}</div></button>`).join('')
+    + (found.length > shown.length ? `<p class="muted">${shown.length} of ${found.length.toLocaleString()} shown. Add a word to narrow it down.</p>` : found.length ? '' : '<p class="muted">No games match.</p>');
+}
+
+async function showSavedPlaces() {
+  try {
+    savedPlaces = await Bookmarks.load();
+    savedEl.innerHTML = savedPlaces.map((b, i) => `<button class="item bookmark" data-place="${i}"><div class="note">${esc(b.note) || '<span class="muted">No note</span>'}</div>
+      <div class="line">${esc(b.title || 'Position')}${b.game ? ` · ${esc(b.game)}` : ''}</div><div class="line">${esc(Bookmarks.describe(b))}</div></button>`).join('')
+      || '<p class="muted">No bookmarks yet. Press Bookmark above to save this position.</p>';
+  } catch (err) {
+    savedEl.innerHTML = `<p class="bad">${esc(err.message)}</p>`;
+  }
+}
+
+function pick(place) {
+  history.replaceState(null, '', Bookmarks.analyzerUrl(place));    // so a reload reopens it
+  window.scrollTo(0, 0);
+  return openPlace(place);
+}
+
+document.getElementById('load-from').addEventListener('click', (e) => {
+  const { from } = e.target.dataset;
+  if (!from) return;
+  document.querySelectorAll('#load-from .chip').forEach((c) => c.classList.toggle('on', c === e.target));
+  ['games', 'bookmarks', 'pgn'].forEach((name) => { document.getElementById(`from-${name}`).hidden = name !== from; });
+  if (from === 'bookmarks') showSavedPlaces();
+});
+document.addEventListener('bookmarks-changed', () => { if (!savedEl.hidden) showSavedPlaces(); });
+searchEl.addEventListener('focus', () => { if (!myGames) loadMyGames(); }, { once: true });
+searchEl.addEventListener('input', () => { if (myGames) showMyGames(); });
+searchEl.addEventListener('keydown', (e) => { if (e.key === 'Enter' && resultsEl.querySelector('.item')) resultsEl.querySelector('.item').click(); });
+resultsEl.addEventListener('click', (e) => {
+  const item = e.target.closest('[data-game]');
+  if (!item) return;
+  const g = myGames[item.dataset.game];
+  pick({ moves: g.s.split(' '), ply: 0, title: g.name, game: Bookmarks.gameId(g), flip: g.c === 'b' });
+});
+savedEl.addEventListener('click', (e) => {
+  const item = e.target.closest('[data-place]');
+  if (item) pick(savedPlaces[item.dataset.place]);
+});
+
 // Initial load
 applyMode(currentMode);
 const linkParams = new URLSearchParams(location.search);
-if (linkParams.get('fen')) openFromLink(linkParams);
+if (linkParams.has('moves') || linkParams.has('fen')) openFromLink(linkParams);
 else fetchState();

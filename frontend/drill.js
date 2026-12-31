@@ -279,6 +279,9 @@ function look(i) {
   draw();
 }
 const viewed = () => (run.view === null ? run.path.length - (run.phase === 'result' || run.phase === 'grading' ? 0 : 1) : run.view);
+// For the analyzer and bookmarks: every move so far, and which position is on the board.
+const place = () => ({ ...(run.item.g ? R.placeInGame(run.item.g) : { title: run.item.label, flip: !run.me }),
+  moves: [...run.path.slice(1).map((x) => x.san), ...(run.phase === 'result' ? [run.result.san] : [])], ply: Math.min(viewed(), run.path.length - (run.phase === 'result' ? 0 : 1)) });
 const canPlayFrom = () => run.view !== null && run.view >= run.from && run.path[run.view].s.w === run.me && ['move', 'result', 'over'].includes(run.phase);
 
 function playFrom(i) {
@@ -405,7 +408,7 @@ function draw() {
   else if (phase === 'grading') html += '<h2>Checking…</h2>';
   else if (phase === 'result') {
     if (r.drop == null) html += `<h2>${esc(r.san)}: can't grade this one</h2><p>It isn't in your games, and the engine isn't reachable. Start the app server to check any move.${r.line ? ` The saved best move is <b>${esc(r.line)}</b>.` : ''}</p>`;
-    else if (r.pass) html += `<h2 class="good">${esc(r.san)}: ${r.exact ? 'the best move' : 'good'}</h2>${r.exact || r.drop < NOTE ? '' : `<p>It gives up ${Math.round(r.drop)} points. The engine prefers <b>${esc(r.line)}</b>.</p>`}`;
+    else if (r.pass) html += `<h2 class="good">${esc(r.san)}: ${r.exact ? 'the best move' : 'good'}</h2>${r.exact || !r.line ? '' : `<p>${r.drop < NOTE ? 'Nearly as strong as the best move' : `It gives up ${Math.round(r.drop)} points`}. The engine's first choice is <b>${esc(r.line)}</b>.</p>`}`;
     else {
       html += `<h2 class="bad">${esc(r.san)}: gives up ${Math.round(r.drop)} points of win chance${r.habit > 1 ? `, and you've played it here ${r.habit} times` : r.habit ? ', and it is what you played in the game' : ''}</h2>`;
       if (r.refute.length) html += `<p>They answer <b>${esc(sanLine(run.shown, r.refute))}</b>${r.same ? ` (${esc(r.past.theme)}${r.past.seen ? ', already threatened before you moved' : ''})` : ''}.</p>`;
@@ -422,9 +425,8 @@ function draw() {
   }
   if (phase === 'over' || phase === 'result' || phase === 'move') acts += b('next', run.mode === 'lines' ? 'New game' : phase === 'over' ? 'Next position' : 'Skip', phase === 'over');
   if (item.g) acts += b('game', 'See the game');
-  // The position on the board; after an answer that's the position before it plus the move.
-  const link = new URLSearchParams({ fen: fen(past ? past.s : run.s), ...(!past && r && { move: r.uci }) });
-  acts += `<a class="glass-btn" href="index.html?${esc(link)}" target="chess-analyzer">Analyze</a>`;
+  // Every move so far, opening at the position on the board.
+  acts += `<a class="glass-btn" href="${esc(Bookmarks.analyzerUrl(place()))}" target="chess-analyzer">Analyze</a>` + b('bookmark', 'Bookmark');
   $('drill-nav').innerHTML = `<button class="glass-btn" data-step="-1" aria-label="Back one move" ${viewed() ? '' : 'disabled'}>←</button>
     <button class="glass-btn" data-step="1" aria-label="Forward one move" ${past ? '' : 'disabled'}>→</button>`
     + (canPlayFrom() ? '<button class="glass-btn primary" data-replay="1">Play from here</button>' : '')
@@ -437,6 +439,7 @@ const ACTIONS = {
   start: begin, proceed, stop: setup,
   next: () => next(),
   reveal: () => { run.reveal = true; draw(); },
+  bookmark: () => Bookmarks.edit(place()),
   retry: () => { run.retry = true; run.last = null; myTurn(); },
   game: () => { const { g, ply } = run.item; R.goTab('games'); R.open(g, ply); },
 };
@@ -457,7 +460,7 @@ function navClick(e) {
 $('drill').addEventListener('click', navClick);
 $('drill-nav').addEventListener('click', navClick);
 document.addEventListener('keydown', (e) => {
-  if (!run || R.tab() !== 'drill' || e.target.matches('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!run || R.tab() !== 'drill' || e.target.matches('input, select, textarea') || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
   e.preventDefault();
   look(viewed() + (e.key === 'ArrowLeft' ? -1 : 1));

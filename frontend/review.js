@@ -23,6 +23,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 const winProb = (cp) => 100 / (1 + Math.exp(-0.00368208 * Math.max(-2000, Math.min(2000, cp))));
 const pct = (x) => `${Math.round(x)}%`;
 const signed = (x) => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(1);
+const { gameId } = Bookmarks;
 const date = (t) => new Date(t * 1000).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
 // ---------- board ----------
@@ -155,7 +156,7 @@ GAMES.forEach((g) => { fams[g.fam] = (fams[g.fam] || 0) + 1; });
 $('f-fam').innerHTML = '<option value="">All openings</option>' + Object.entries(fams).sort((a, b) => b[1] - a[1])
   .map(([f, n]) => `<option value="${esc(f)}">${esc(f)} (${n})</option>`).join('');
 
-const state = { tab: 'openings', sort: 'n', dir: -1, by: 'fam', path: [], theme: '', shown: 60 };
+const state = { find: '', bookmarks: null, tab: 'openings', sort: 'n', dir: -1, by: 'fam', path: [], theme: '', shown: 60 };
 let games = GAMES;
 
 function currentFilters() {
@@ -274,23 +275,65 @@ function mistakesView() {
 const more = (n) => (n > state.shown ? `<p style="margin-top:.8rem"><button class="glass-btn" data-more="1">Show more (${n - state.shown} left)</button></p>` : '');
 
 function gamesView() {
+  return `<p><input id="find" class="glass-input" type="search" placeholder="Game ID, chess.com link, opponent, opening or date" value="${esc(state.find)}" aria-label="Find a game"></p><div id="game-rows">${gameRows()}</div>`;
+}
+
+function gameRows() {
+  const found = Bookmarks.findGames(state.find, games, GAMES);
+  if (!found.length) return '<p class="muted">No games found.</p>';
   return `<div class="scroll"><table><tr><th>Opening</th><th>Date</th><th>Color</th><th>Type</th><th>Opponent</th><th>Result</th><th>First blunder</th></tr>`
-    + games.slice(0, state.shown).map((g) => {
+    + found.slice(0, state.shown).map((g) => {
       const m = g.m.find((x) => x.kind === 'allowed');
       return `<tr class="click" tabindex="0" data-game="${GAMES.indexOf(g)}" data-ply="${m ? m.p : 0}"><td>${esc(g.name)}</td><td>${date(g.t)}</td><td>${g.c === 'w' ? 'White' : 'Black'}</td><td>${g.tc}</td><td>${esc(g.opp)} ${g.or}</td><td class="${g.res === 1 ? 'good' : g.res === 0 ? 'bad' : ''}">${g.res === 1 ? 'Won' : g.res === 0 ? 'Lost' : 'Draw'}</td><td>${m ? esc(numbered([m.s], m.p)) : ''}</td></tr>`;
-    }).join('') + '</table></div>' + more(games.length);
+    }).join('') + '</table></div>' + more(found.length);
+}
+
+function bookmarksView() {
+  if (!state.bookmarks) { loadBookmarks(); return '<p class="muted">Loading…</p>'; }
+  if (typeof state.bookmarks === 'string') return `<p class="bad">${esc(state.bookmarks)}</p>`;
+  if (!state.bookmarks.length) return '<p>No bookmarks yet. Press <b>Bookmark</b> under any board, in a drill, or on the Board page to save a position with a note.</p>';
+  return state.bookmarks.map((b) => {
+    const g = b.game && GAMES.find((x) => gameId(x) === b.game);
+    return `<div class="item bookmark"><div class="note">${esc(b.note) || '<span class="muted">No note</span>'}</div>
+      <div class="line">${esc(b.title || 'Position')}${b.game ? `, game ${esc(b.game)}` : ''}, saved ${date(b.created / 1000)}</div>
+      <div class="line">${esc(Bookmarks.describe(b))}</div>
+      <p class="acts">${g ? `<button class="glass-btn" data-mark="game" data-id="${esc(b.id)}">Show in game</button>` : ''}<a class="glass-btn" href="${esc(Bookmarks.analyzerUrl(b))}" target="chess-analyzer">Analyze</a>
+        <button class="glass-btn" data-mark="edit" data-id="${esc(b.id)}">Edit note</button><button class="glass-btn" data-mark="delete" data-id="${esc(b.id)}">Delete</button></p></div>`;
+  }).join('');
+}
+
+async function loadBookmarks() {
+  try { state.bookmarks = await Bookmarks.load(); } catch (e) { state.bookmarks = e.message; }
+  if (state.tab === 'bookmarks') render();
+}
+
+async function bookmarkAction(action, id) {
+  const b = state.bookmarks.find((x) => x.id === id);
+  if (action === 'edit') Bookmarks.edit(b);
+  else if (action === 'delete') {
+    if (confirm('Delete this bookmark and its note?')) await Bookmarks.remove(id).catch((e) => alert(e.message));
+  } else {
+    // A drill or analysis line can leave the game, so stop where it does.
+    const g = GAMES.find((x) => gameId(x) === b.game);
+    let n = 0;
+    while (n < b.ply && b.moves[n] === g.sans[n]) n++;
+    open(g, n);
+  }
 }
 
 function render() {
   tiles();
-  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
+  document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
   const own = state.tab === 'chat' || state.tab === 'drill';    // these tabs draw themselves
+  $('tiles').hidden = own || state.tab === 'bookmarks';
+  $('filters').hidden = state.tab === 'bookmarks';
   $('chat').hidden = state.tab !== 'chat';
   $('drill').hidden = state.tab !== 'drill';
   $('view').hidden = own;
   document.body.classList.toggle('drilling', state.tab === 'drill');
   if (state.tab === 'drill') window.Drill.enter();
   if (own) return;
+  if (state.tab === 'bookmarks') { $('view').innerHTML = bookmarksView(); return; }
   $('view').innerHTML = !games.length ? '<p>No games match these filters.</p>'
     : { openings: openingsView, tree: treeView, mistakes: mistakesView, games: gamesView }[state.tab]();
 }
@@ -337,10 +380,14 @@ function drawReplay() {
   if (rings.length) hint += `<div><span class="dot" style="background:${AMBER}"></span>Loose or underprotected pieces</div>`;
   drawBoard(board, { flip: cur.flip, arrows, rings, last });
   $('hint').innerHTML = hint;
-  $('game-title').innerHTML = `<b>${esc(g.name)}</b><br><span class="muted">${g.c === 'w' ? 'White' : 'Black'} vs ${esc(g.opp)} (${g.or}), ${date(g.t)}, ${g.tc}, ${g.res === 1 ? 'won' : g.res === 0 ? 'lost' : 'draw'} · <a href="${esc(g.id)}" target="_blank" rel="noopener">chess.com</a></span>`;
+  $('game-title').innerHTML = `<b>${esc(g.name)}</b><br><span class="muted">${g.c === 'w' ? 'White' : 'Black'} vs ${esc(g.opp)} (${g.or}), ${date(g.t)}, ${g.tc}, ${g.res === 1 ? 'won' : g.res === 0 ? 'lost' : 'draw'} · <a href="${esc(g.id)}" target="_blank" rel="noopener">game ${esc(gameId(g))}</a></span>`;
+  $('replay-analyze').href = Bookmarks.analyzerUrl(replayPlace());
   const mark = {}; g.m.forEach((m) => { mark[m.p] = m.kind === 'allowed' ? 'err' : 'miss'; });
   $('movelist').innerHTML = g.sans.map((s, i) => `${i % 2 === 0 ? `<span class="muted">${i / 2 + 1}.</span>` : ''}<button data-goto="${i + 1}" class="${mark[i] || ''} ${i + 1 === ply ? 'cur' : ''}">${esc(s)}</button>`).join('');
 }
+
+const placeInGame = (g) => ({ game: gameId(g), title: g.name, flip: g.c === 'b' });
+const replayPlace = () => ({ ...placeInGame(cur.g), moves: cur.g.sans, ply: cur.ply });
 
 function nav(cmd) {
   if (cmd === 'flip') cur.flip = !cur.flip;
@@ -356,10 +403,25 @@ function goTab(tab) {
   const left = state.tab === 'drill';
   state.tab = tab;
   state.shown = 60;
+  if (tab === 'bookmarks') state.bookmarks = null;    // may have changed in another tab
+  history.replaceState(null, '', `#${tab}`);
   render();
   if (left && tab !== 'drill') { window.Drill.leave(); drawReplay(); }    // the drill was using the board
 }
-$('tabs').onclick = (e) => { if (e.target.dataset.tab) goTab(e.target.dataset.tab); };
+$('tabs').onclick = (e) => {
+  if (!e.target.dataset.tab || e.metaKey || e.ctrlKey || e.shiftKey) return;    // let the browser open a new tab
+  e.preventDefault();
+  goTab(e.target.dataset.tab);
+};
+$('replay-bookmark').onclick = () => Bookmarks.edit(replayPlace());
+$('view').addEventListener('input', (e) => {
+  if (e.target.id !== 'find') return;
+  state.find = e.target.value;
+  state.shown = 60;
+  $('game-rows').innerHTML = gameRows();
+});
+document.addEventListener('bookmarks-changed', (e) => { state.bookmarks = e.detail; if (state.tab === 'bookmarks') render(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && state.tab === 'bookmarks') loadBookmarks(); });
 $('drill-back').onclick = () => goTab('drill');
 $('threats').onchange = drawReplay;
 $('board-panel').addEventListener('click', (e) => {
@@ -383,10 +445,11 @@ function treeGo(path) {
 }
 
 $('view').addEventListener('click', (e) => {
-  const el = e.target.closest('[data-sort],[data-by],[data-fam],[data-preset],[data-depth],[data-san],[data-theme],[data-more],[data-game]');
+  const el = e.target.closest('[data-sort],[data-by],[data-fam],[data-preset],[data-depth],[data-san],[data-theme],[data-more],[data-game],[data-mark]');
   if (!el) return;
   const d = el.dataset;
-  if (d.sort) { state.dir = state.sort === d.sort ? -state.dir : -1; state.sort = d.sort; render(); }
+  if (d.mark) bookmarkAction(d.mark, d.id);
+  else if (d.sort) { state.dir = state.sort === d.sort ? -state.dir : -1; state.sort = d.sort; render(); }
   else if (d.by) { state.by = d.by; render(); }
   else if (d.fam) { $('f-fam').value = d.fam; $('f-color').value = d.c; state.by = 'name'; applyFilters(); }
   else if (d.preset) {
@@ -405,7 +468,7 @@ $('view').addEventListener('click', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.target.matches('input[type=date], select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.matches('input:not([type=checkbox]), select, textarea') || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey) return;
   if (state.tab === 'drill') return;
   if (e.key === 'ArrowLeft') nav('prev');
   else if (e.key === 'ArrowRight') nav('next');
@@ -420,10 +483,23 @@ const firstBad = GAMES.find((g) => g.blundered);
 if (firstBad) open(firstBad, firstBad.m.find((m) => m.kind === 'allowed').p);
 else drawReplay();
 
+// review.html#drill opens a tab; review.html#game=ID&ply=N opens a game.
+function followHash() {
+  const hash = location.hash.slice(1), q = new URLSearchParams(hash);
+  const g = q.has('game') && GAMES.find((x) => gameId(x) === q.get('game'));
+  if (g) {
+    state.find = q.get('game');
+    goTab('games');
+    open(g, Math.max(0, Math.min(g.ucis.length, Number(q.get('ply')) || 0)));
+  } else if (document.querySelector(`#tabs [data-tab="${CSS.escape(hash)}"]`) && hash !== state.tab) goTab(hash);
+}
+window.addEventListener('hashchange', followHash);
+window.addEventListener('load', followHash);    // after drill.js and chat.js
+
 // Used by chat.js and drill.js.
 window.Review = {
   DATA, GAMES, currentFilters, select, stats, groupBy, repeated, numbered, boardAt, attacks, loose, sq, winProb, date, esc, open,
-  START, PRESETS, RED, play, san, drawBoard, goTab, tab: () => state.tab, games: () => games,
+  START, PRESETS, RED, play, san, drawBoard, goTab, placeInGame, tab: () => state.tab, games: () => games,
   current: () => ({ game: GAMES.indexOf(cur.g), ply: cur.ply, in_engine_line: !!cur.line }),
   setThreats: (on) => { $('threats').checked = on; },
 };
