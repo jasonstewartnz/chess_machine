@@ -696,3 +696,13 @@ kbd { border: 1px solid var(--glass-border); border-radius: 4px; padding: 0 0.35
 .plots .trend { fill: none; stroke: var(--accent-hover); stroke-width: 2; stroke-linejoin: round; }
 .plots .dot { fill: var(--accent-hover); stroke: #131c30; stroke-width: 2; }
 .plots .began, .plots .cross line { stroke: var(--text-muted); stroke-dasharray: 3 3; }
+
+/* Import page and chat key */
+.import-panel { max-width: 42rem; margin: 1.5rem auto; }
+.import-panel form > label { display: block; margin: 1rem 0; }
+.import-panel fieldset { border: 0; padding: 0; margin: 1rem 0; }
+.import-panel fieldset label { margin-right: 1rem; }
+.import-panel legend { margin-bottom: .4rem; }
+.import-panel a, #chat-key a { color: inherit; }
+#chat-key { margin-bottom: 1rem; }
+#chat-key input { margin: .5rem 0; }

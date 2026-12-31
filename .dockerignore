@@ -1,6 +1,14 @@
 .git
 .gitignore
 bin/
+games/
+images/
+chesscom_games/
+tests/
+deploy/
+**/.env
+**/__pycache__/
 *.fasl
 *.log
 .DS_Store
+friends/

@@ -203,10 +203,21 @@ function runTool(block) {
 // ---------- conversation ----------
 let messages = [], abort = null;
 
+// With a key of the player's own, the browser calls Claude directly, so the key never reaches
+// the app server. Otherwise the server on this computer adds its key.
+const KEY = 'chat-api-key';
+const stored = (get) => { try { return get(); } catch { return null; } };
+let key = stored(() => sessionStorage.getItem(KEY)) || stored(() => localStorage.getItem(KEY)) || '';
+let serverReady = false;
+
 async function ask(signal) {
-  const res = await fetch('/api/chat', { method: 'POST', signal, headers: { 'content-type': 'application/json' },
+  const headers = { 'content-type': 'application/json' };
+  if (key) Object.assign(headers, { 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' });
+  const res = await fetch(key ? 'https://api.anthropic.com/v1/messages' : '/api/chat', { method: 'POST', signal, headers,
+    ...(key && { credentials: 'omit', referrerPolicy: 'no-referrer' }),
     body: JSON.stringify({ model: MODEL, max_tokens: MAX_TOKENS, system: SYSTEM, tools: TOOLS, messages }) });
   const data = await res.json().catch(() => null);
+  if (res.status === 401 && key) throw new Error("Anthropic didn't accept that API key. Forget it below and enter another.");
   if (!res.ok) throw new Error((data && data.error && data.error.message) || `The server returned ${res.status}.`);
   return data;
 }
@@ -275,7 +286,7 @@ async function send(text) {
     show();
   } catch (e) {
     messages.length = start;   // drop the failed exchange; everything before it is untouched
-    const why = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? "Can't reach the app server. Is it running?" : e.message;
+    const why = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? (key ? "Can't reach Claude. Check your connection." : "Can't reach the app server. Is it running?") : e.message;
     reply.innerHTML = `${markdown(said)}<p class="bad">${R.esc(why)}</p>`;
     if (!$('chat-input').value) $('chat-input').value = text;
   }
@@ -315,7 +326,7 @@ function busy(on) { $('chat-send').textContent = on ? 'Stop' : 'Send'; $('chat-n
 
 function submit(text) {
   text = text.trim();
-  if (!text || abort) return;
+  if (!text || abort || !(key || serverReady)) return;
   $('chat-input').value = '';
   send(text);
 }
@@ -329,7 +340,34 @@ $('chat').addEventListener('click', (e) => {
   else if (d.ask) submit(d.ask);
 });
 
-fetch('/api/chat').then((r) => r.json()).then((s) => s.ready ? '' : 'Set ANTHROPIC_API_KEY and restart the server to use chat.')
+function setup(problem = '') {
+  const hosted = window.CHESS && window.CHESS.hosted;
+  $('chat-setup').textContent = problem;
+  $('chat-setup').hidden = !problem;
+  $('chat-key').hidden = !!key || serverReady || !hosted;
+  $('chat-key-set').hidden = !key;
+  $('chat-form').hidden = !key && !serverReady;
+}
+
+$('chat-key').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const text = $('chat-key-input').value.trim();
+  if (!/^sk-ant-[\w-]{20,}$/.test(text)) { setup("That doesn't look like a Claude API key. They start with sk-ant-."); return; }
+  key = text;
+  $('chat-key-input').value = '';
+  stored(() => ($('chat-key-keep').checked ? localStorage : sessionStorage).setItem(KEY, key));
+  setup();
+  $('chat-input').focus();
+});
+$('chat-key-forget').addEventListener('click', () => {
+  key = '';
+  stored(() => sessionStorage.removeItem(KEY));
+  stored(() => localStorage.removeItem(KEY));
+  setup();
+});
+
+if (window.CHESS && window.CHESS.hosted) setup();
+else fetch('/api/chat').then((r) => r.json()).then((s) => { serverReady = s.ready; return s.ready ? '' : 'Set ANTHROPIC_API_KEY and restart the server to use chat.'; })
   .catch(() => 'Chat needs the app server. Start it and open http://localhost:8080/chat.')
-  .then((why) => { $('chat-setup').textContent = why; $('chat-setup').hidden = !why; });
+  .then(setup);
 })();

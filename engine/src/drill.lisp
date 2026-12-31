@@ -3,10 +3,11 @@
 ;;; Drill progress and bookmarks, kept in the project so they survive browser resets.
 
 (defun saved-json (name)
-  "Serves chesscom_games/NAME on GET and replaces it on POST.
+  "Serves this user's NAME on GET and replaces it on POST.
 Like /chat: no CORS headers and JSON only, so other websites can't write here."
-  (setf (hunchentoot:content-type*) "application/json")
-  (let ((path (merge-pathnames (format nil "chesscom_games/~A" name) *default-pathname-defaults*)))
+  (setf (hunchentoot:content-type*) "application/json"
+        (hunchentoot:header-out "Cache-Control") "private, no-store")
+  (let ((path (user-file name)))
     (cond
       ((eq (hunchentoot:request-method*) :get)
        (if (probe-file path) (read-file-into-byte-vector path) "{}"))

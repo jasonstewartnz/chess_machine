@@ -33,6 +33,26 @@
                 (#\k :king))))
     (if type (make-piece :color color :type type) nil)))
 
+(defun valid-fen-p (fen)
+  "True for a well-formed position. It goes to Stockfish as a command, so nothing else may get through."
+  (let ((parts (uiop:split-string fen :separator " ")))
+    (flet ((only (chars text) (and (plusp (length text)) (every (lambda (c) (find c chars)) text)))
+           (number-p (text) (and (< 0 (length text) 5) (every (lambda (c) (char<= #\0 c #\9)) text))))
+      (and (<= 4 (length parts) 6)
+           (destructuring-bind (placement active castling ep &optional (half "0") (full "1")) parts
+             (let ((rows (uiop:split-string placement :separator "/")))
+               (and (= (length rows) 8)
+                    (every (lambda (row)
+                             (and (only "pnbrqkPNBRQK12345678" row)
+                                  (= 8 (loop for c across row sum (or (digit-char-p c) 1)))))
+                           rows)
+                    (member active '("w" "b") :test #'string=)
+                    (or (string= castling "-") (and (<= (length castling) 4) (only "KQkq" castling)))
+                    (or (string= ep "-")
+                        (and (= (length ep) 2) (find (char ep 0) "abcdefgh") (find (char ep 1) "36")))
+                    (number-p half) (number-p full)
+                    t)))))))
+
 (defun parse-fen (fen)
   "Parse a FEN string into a GAME-STATE."
   (let* ((parts (uiop:split-string fen :separator '(#\Space)))

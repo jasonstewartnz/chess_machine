@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Chess Machine: Review</title>
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=14">
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
 </head>
 <body>
@@ -20,6 +20,7 @@
       <a href="/progress" data-tab="progress">Progress</a>
       <a href="/bookmarks" data-tab="bookmarks">Bookmarks</a>
       <a href="/chat" data-tab="chat">Chat</a>
+      <a href="/import" id="nav-import" hidden>Import</a>
     </nav>
   </header>
 
@@ -71,6 +72,13 @@
       </section>
       <section id="chat" hidden>
         <p id="chat-setup" class="bad" hidden></p>
+        <form id="chat-key" hidden>
+          <p>Chat uses your own Claude API key, and Anthropic bills you for what you use. The key goes from this browser straight to Anthropic. This app's server never sees it.</p>
+          <input id="chat-key-input" class="glass-input" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="Claude API key">
+          <p><label><input type="checkbox" id="chat-key-keep"> Remember it on this computer. Leave this off on a shared one.</label></p>
+          <p class="acts"><button class="glass-btn primary">Use this key</button> <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">Get a key</a></p>
+        </form>
+        <p id="chat-key-set" class="muted" hidden>Using your own API key. <button id="chat-key-forget" class="glass-btn small" type="button">Forget it</button></p>
         <div id="chat-log" aria-live="polite">
           <div id="chat-empty">
             <p class="muted">Ask about your games. Answers use the filters above and the position on the board.</p>
@@ -91,10 +99,12 @@
     </main>
   </div>
 
-  <script src="../chesscom_games/analysis/review-data.js"></script>
-  <script src="bookmarks.js?v=11"></script>
-  <script src="review.js?v=14"></script>
-  <script src="drill.js?v=15"></script>
-  <script src="chat.js?v=12"></script>
+  <script src="/api/config.js"></script>
+  <script src="/api/review-data"></script>
+  <script src="engine.js?v=1"></script>
+  <script src="bookmarks.js?v=12"></script>
+  <script src="review.js?v=15"></script>
+  <script src="drill.js?v=16"></script>
+  <script src="chat.js?v=13"></script>
 </body>
 </html>

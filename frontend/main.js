@@ -637,14 +637,14 @@ function renderGameList(games) {
   games.forEach(g => {
     const li = document.createElement('li');
     li.className = 'game-item';
-    const white = g.headers.WHITE || 'Unknown';
-    const black = g.headers.BLACK || 'Unknown';
-    const result = g.headers.RESULT || '*';
-    const date = g.headers.DATE || '';
+    const white = g.headers.white || 'Unknown';
+    const black = g.headers.black || 'Unknown';
+    const result = g.headers.result || '*';
+    const date = g.headers.date || '';
     
     li.innerHTML = `
-      <div>${white} vs ${black}</div>
-      <span class="meta">${result} | ${date}</span>
+      <div>${esc(white)} vs ${esc(black)}</div>
+      <span class="meta">${esc(result)} | ${esc(date)}</span>
     `;
     li.onclick = () => selectGame(g.index);
     gameList.appendChild(li);
@@ -809,9 +809,8 @@ async function runAnalysis() {
   analyzeBtn.disabled = true;
   analyzeBtn.textContent = 'Analyzing...';
   try {
-    const res = await fetch(`${API_BASE}/analyze?fen=${encodeURIComponent(fen)}`);
-    const data = await res.json();
-    if (data.success && gameState.fen === fen) {    // the board may have moved on
+    const data = await Engine.analyze(fen);
+    if (data && gameState.fen === fen) {    // the board may have moved on
       updateEvalBar(data.score);
       highlightBestMove(data.bestMove);
       const line = document.getElementById('best-line');
@@ -880,14 +879,16 @@ let savedPlaces = [];
 function loadMyGames() {
   resultsEl.innerHTML = '<p class="muted">Loading your games…</p>';
   const script = document.createElement('script');
-  script.src = '../chesscom_games/analysis/review-data.js';
+  script.src = '/api/review-data';
   script.onload = () => {
+    if (!window.REVIEW_DATA) { script.onerror(); return; }
     myGames = window.REVIEW_DATA.games.slice().sort((a, b) => b.t - a.t);
     showMyGames();
   };
   script.onerror = () => {
     script.remove();
-    resultsEl.innerHTML = '<p class="muted">No games found. Run scripts/analyze_games.py first.</p>';
+    resultsEl.innerHTML = window.CHESS && window.CHESS.hosted ? '<p class="muted">None of your games are here yet. <a href="/import">Import them</a>.</p>'
+      : '<p class="muted">No games found. Run scripts/analyze_games.py first.</p>';
   };
   document.head.append(script);
 }

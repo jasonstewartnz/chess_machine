@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Chess Machine</title>
-  <link rel="stylesheet" href="style.css?v=13">
+  <link rel="stylesheet" href="style.css?v=14">
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
 </head>
 <body>
@@ -20,6 +20,7 @@
       <a href="/progress" data-tab="progress">Progress</a>
       <a href="/bookmarks" data-tab="bookmarks">Bookmarks</a>
       <a href="/chat" data-tab="chat">Chat</a>
+      <a href="/import" id="nav-import" hidden>Import</a>
     </nav>
   </header>
 
@@ -117,7 +118,9 @@
     </aside>
   </div>
 
-  <script src="bookmarks.js?v=11"></script>
-  <script src="main.js?v=11"></script>
+  <script src="/api/config.js"></script>
+  <script src="engine.js?v=1"></script>
+  <script src="bookmarks.js?v=12"></script>
+  <script src="main.js?v=12"></script>
 </body>
 </html>

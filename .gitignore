@@ -5,3 +5,5 @@ games/
 bin/
 chesscom_games/
 __pycache__/
+deploy/.env
+friends/

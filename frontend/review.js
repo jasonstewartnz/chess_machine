@@ -3,7 +3,10 @@
 const $ = (id) => document.getElementById(id);
 const DATA = window.REVIEW_DATA;
 if (!DATA) {
-  $('view').innerHTML = '<p>No analysis data yet. Run <code>python3 scripts/analyze_games.py</code>, then reload.</p>';
+  $('view').innerHTML = window.CHESS && window.CHESS.hosted
+    ? '<p>None of your games are here yet.</p><p><a class="glass-btn primary" href="/import">Import your chess.com games</a></p>'
+    : '<p>No analysis data yet. Run <code>python3 scripts/analyze_games.py</code>, then reload.</p>';
+  $('filters').hidden = true;
   $('board-panel').hidden = true;
   return;
 }

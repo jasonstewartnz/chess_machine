@@ -48,7 +48,11 @@ The **Drill** tab quizzes you on positions from those games, with replies drawn 
 
 The **Progress** tab charts how often you get through the opening without a blunder, over a rolling 100 games.
 
-The **Chat** tab answers questions about your games using the Claude API. Set `ANTHROPIC_API_KEY` in the shell that starts the server. The server listens on localhost only; set `CHESS_HOST=0.0.0.0` to change that.
+The **Chat** tab answers questions about your games using the Claude API. Set `ANTHROPIC_API_KEY` in the shell that starts the server. The server listens on localhost only; don't open it to others with `CHESS_HOST`, because without `CHESS_HOSTED=1` there is no sign-in.
+
+## Sharing It With Friends
+
+[deploy/README.md](deploy/README.md) sets up a hosted copy with Google sign-in for a list of people, each with their own games and drills. `python3 tests/test_hosted.py` checks that users are kept apart.
 
 ## License
 MIT

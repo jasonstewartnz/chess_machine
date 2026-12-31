@@ -1,12 +1,9 @@
 (in-package :chess-engine)
 
 (defvar *acceptor* nil)
-(defvar *current-state* (initial-board))
-(defvar *state-history* nil)
-(defvar *current-game-moves* nil) ; List of (from to)
-(defvar *current-pgn-collection* nil) ; List of (:headers ... :moves ...)
 
 (defun handle-cors ()
+  (when (hosted-p) (return-from handle-cors))    ; other websites have no business here
   (setf (hunchentoot:header-out "Access-Control-Allow-Origin") "*")
   (setf (hunchentoot:header-out "Access-Control-Allow-Methods") "GET, POST, OPTIONS")
   (setf (hunchentoot:header-out "Access-Control-Allow-Headers") "Content-Type, Accept"))
@@ -74,9 +71,9 @@
   (when (eq (hunchentoot:request-method*) :options)
     (return-from set-mode-handler ""))
   (cond ((string= mode "game")
-         (setf *game-mode* :game))
+         (set-mode :game))
         ((string= mode "explore")
-         (setf *game-mode* :explore))
+         (set-mode :explore))
         (t (return-from set-mode-handler
              (cl-json:encode-json-to-string '((:error . "Invalid mode"))))))
   (cl-json:encode-json-to-string `((:success . t) (:mode . ,(string-downcase (symbol-name *game-mode*))))))
@@ -189,14 +186,14 @@
   (setf (hunchentoot:content-type*) "application/json")
   (when (eq (hunchentoot:request-method*) :options)
     (return-from load-fen-handler ""))
-  (if fen
+  (if (and fen (valid-fen-p fen))
       (progn
         (setf *current-state* (parse-fen fen))
         (setf *state-history* nil)
         (let ((state-alist (game-state-to-alist *current-state*)))
           (push `(:status . ,(string-downcase (symbol-name (get-game-status *current-state*)))) state-alist)
           (cl-json:encode-json-to-string `((:success . t) (:state . ,state-alist)))))
-      (cl-json:encode-json-to-string '((:error . "Missing fen parameter")))))
+      (cl-json:encode-json-to-string '((:error . "Missing or invalid position")))))
 
 (hunchentoot:define-easy-handler (legal-moves-handler :uri "/legal-moves") (sq)
   (handle-cors)
@@ -210,6 +207,10 @@
 (hunchentoot:define-easy-handler (analyze-handler :uri "/analyze") (fen)
   (handle-cors)
   (setf (hunchentoot:content-type*) "application/json")
+  ;; Hosted, each browser runs its own Stockfish (frontend/engine.js).
+  (when (or (hosted-p) (and fen (not (valid-fen-p fen))))
+    (setf (hunchentoot:return-code*) (if (hosted-p) 404 400))
+    (return-from analyze-handler (cl-json:encode-json-to-string '((:error . "Can't analyze that here")))))
   (let* ((target-fen (or fen (generate-fen *current-state*)))
          (result (analyze-position target-fen)))
     (cl-json:encode-json-to-string 
@@ -219,6 +220,30 @@
        (:pv . ,(getf result :pv))
        (:line . ,(format nil "~{~A~^ ~}" (uci-line-to-san target-fen (or (getf result :pv) ""))))))))
 
+;; An engine line in standard notation, for the browser's Stockfish.
+(hunchentoot:define-easy-handler (san-line-handler :uri "/san-line") (fen line)
+  (setf (hunchentoot:content-type*) "application/json")
+  (if (and fen line (valid-fen-p fen) (< (length line) 400)
+           (every (lambda (c) (find c "abcdefgh12345678nrq ")) line))
+      (cl-json:encode-json-to-string `((:line . ,(format nil "~{~A~^ ~}" (uci-line-to-san fen line)))))
+      (progn (setf (hunchentoot:return-code*) 400)
+             (cl-json:encode-json-to-string '((:error . "Invalid line"))))))
+
+;; What the pages need to know before they draw.
+(hunchentoot:define-easy-handler (config-handler :uri "/api/config.js") ()
+  (setf (hunchentoot:content-type*) "text/javascript; charset=utf-8"
+        (hunchentoot:header-out "Cache-Control") "private, no-store")
+  (format nil "window.CHESS = { hosted: ~:[false~;true~], user: ~A };~%" (hosted-p) (cl-json:encode-json-to-string *user*)))
+
+;; Private, and without a .js name, so Cloudflare never keeps one user's games for another.
+(hunchentoot:define-easy-handler (review-data-handler :uri "/api/review-data") ()
+  (let ((path (user-file "analysis/review-data.js")))
+    (setf (hunchentoot:header-out "Cache-Control") "private, no-cache")
+    (if (probe-file path)
+        (hunchentoot:handle-static-file path "text/javascript; charset=utf-8")
+        (progn (setf (hunchentoot:content-type*) "text/javascript; charset=utf-8")
+               "// No games yet"))))
+
 (defun static-file-dispatcher (uri path)
   "Serves PATH at URI. no-cache makes the browser check for a newer file on every load;
 unchanged files still come from its cache."
@@ -226,11 +251,16 @@ unchanged files still come from its cache."
     (when (string= (hunchentoot:script-name request) uri)
       (lambda ()
         (setf (hunchentoot:header-out "Cache-Control") "no-cache")
-        (hunchentoot:handle-static-file path)))))
+        ;; Browsers only run WebAssembly served as WebAssembly, a type Hunchentoot doesn't know.
+        (if (equal (pathname-type path) "wasm")
+            (hunchentoot:handle-static-file path "application/wasm")
+            (hunchentoot:handle-static-file path))))))
 
 (defun start-server (&key (port 8080))
   (when *acceptor*
     (hunchentoot:stop *acceptor*))
+  (when (and (hosted-p) (not (and (access-issuer) (access-audience))))
+    (error "CHESS_HOSTED needs CHESS_ACCESS_ISSUER and CHESS_ACCESS_AUD, so it knows whose sign-ins to trust."))
   
   ;; Reset dispatch table to avoid duplicates during restarts
   (setf hunchentoot:*dispatch-table* (list 'hunchentoot:dispatch-easy-handlers))
@@ -255,11 +285,16 @@ unchanged files still come from its cache."
                    ("/review.js" "frontend/review.js")
                    ("/chat.js" "frontend/chat.js")
                    ("/drill.js" "frontend/drill.js")
-                   ("/chesscom_games/analysis/review-data.js" "chesscom_games/analysis/review-data.js")))
+                   ("/engine.js" "frontend/engine.js")
+                   ("/import" "frontend/import.html")
+                   ("/import.js" "frontend/import.js")
+                   ("/stockfish/stockfish-19-lite-single.js" "frontend/stockfish/stockfish-19-lite-single.js")
+                   ("/stockfish/stockfish-19-lite-single.wasm" "frontend/stockfish/stockfish-19-lite-single.wasm")
+                   ("/stockfish/LICENSE.txt" "frontend/stockfish/LICENSE.txt")))
     (push (static-file-dispatcher (first route) (merge-pathnames (second route) *default-pathname-defaults*))
           hunchentoot:*dispatch-table*))
 
-  (setf *acceptor* (make-instance 'hunchentoot:easy-acceptor :port port
+  (setf *acceptor* (make-instance 'chess-acceptor :port port
                                     ;; Local only by default: /chat spends the API key.
                                     :address (or (uiop:getenv "CHESS_HOST") "127.0.0.1")))
   (hunchentoot:start *acceptor*)

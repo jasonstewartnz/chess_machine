@@ -4,8 +4,10 @@
 ;;; Forwards the review page's chat requests, adding the API key from the environment
 ;;; so it never reaches the browser. The page runs the tool loop (frontend/chat.js).
 
+;; Hosted, everyone uses their own key and their browser calls the API directly, so the key
+;; never comes here. This server's key, if it has one, is for its owner on localhost only.
 (defun chat-ready-p ()
-  (plusp (length (uiop:getenv "ANTHROPIC_API_KEY"))))
+  (and (not (hosted-p)) (plusp (length (uiop:getenv "ANTHROPIC_API_KEY")))))
 
 ;; The key goes in through a file descriptor, not an argument, so it isn't visible in `ps`.
 (defparameter *claude-request-script*

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Download every finished game for a chess.com player via the public API.
 
-Usage: python3 chesscom_download.py USERNAME [-o OUTDIR]
+Usage: python3 chesscom_download.py USERNAME [-o OUTDIR] [--max-games N] [--tc rapid,blitz]
 
 Output:
   OUTDIR/monthly/YYYY-MM.json   raw API response per month
@@ -62,6 +62,8 @@ def main():
     ap = argparse.ArgumentParser(description="Download all chess.com games for a player")
     ap.add_argument("username")
     ap.add_argument("-o", "--outdir", type=Path, default=Path("chesscom_games"))
+    ap.add_argument("--max-games", type=int, help="only the latest N games (default: all)")
+    ap.add_argument("--tc", help="comma-separated: bullet,blitz,rapid,daily (default: all)")
     args = ap.parse_args()
 
     user = args.username.strip().lower()
@@ -75,7 +77,9 @@ def main():
 
     monthly.mkdir(parents=True, exist_ok=True)
     games = []
-    for i, url in enumerate(archives, 1):
+    wanted = set(args.tc.split(",")) if args.tc else None
+    # Newest month first, so that --max-games can stop early.
+    for i, url in enumerate(reversed(archives), 1):
         year, month = map(int, url.rstrip("/").split("/")[-2:])
         path = monthly / f"{year}-{month:02d}.json"
         if is_complete(path, year, month):
@@ -83,10 +87,16 @@ def main():
         else:
             data, note = fetch(url, user), ""
             write_atomic(path, json.dumps(data))
-        games += data["games"]
+        games += [g for g in data["games"] if not wanted or g.get("time_class") in wanted]
         print(f"[{i}/{len(archives)}] {year}-{month:02d}: {len(data['games'])} games{note}")
+        if args.max_games and len(games) >= args.max_games:
+            break
 
     games.sort(key=lambda g: g.get("end_time", 0))
+    if args.max_games:
+        games = games[-args.max_games:]
+    if not games:
+        sys.exit("No finished games found for that player and those time controls.")
     pgns = [g["pgn"].strip() for g in games if g.get("pgn")]
     write_atomic(args.outdir / f"{user}.pgn", "".join(p + "\n\n\n" for p in pgns))
     write_atomic(args.outdir / f"{user}.jsonl", "".join(json.dumps(g) + "\n" for g in games))

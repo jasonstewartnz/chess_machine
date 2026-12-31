@@ -3,6 +3,8 @@
 // A place is { moves: [SAN], ply, game, title, flip } or, when the moves aren't known, { fen, ... }.
 // game is the chess.com game ID. Bookmarks live in chesscom_games/bookmarks.json.
 window.Bookmarks = (() => {
+  const importLink = document.getElementById('nav-import');
+  if (importLink) importLink.hidden = !(window.CHESS && window.CHESS.hosted);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const numbered = (sans) => sans.map((s, i) => (i % 2 === 0 ? `${i / 2 + 1}. ` : '') + s).join(' ');
   const describe = (p) => (p.fen ? 'Custom position' : numbered(p.moves.slice(0, p.ply)) || 'Starting position');

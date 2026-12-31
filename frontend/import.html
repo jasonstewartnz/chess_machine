@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chess Machine: My games</title>
+  <link rel="stylesheet" href="style.css?v=14">
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
+</head>
+<body>
+  <header class="site-header glass-panel">
+    <a class="brand" href="/">Chess Machine</a>
+    <nav class="tabs" id="tabs">
+      <a href="/">Board</a>
+      <a href="/openings">Openings</a>
+      <a href="/tree">Move tree</a>
+      <a href="/mistakes">Mistakes</a>
+      <a href="/games">Games</a>
+      <a href="/drill">Drill</a>
+      <a href="/progress">Progress</a>
+      <a href="/bookmarks">Bookmarks</a>
+      <a href="/chat">Chat</a>
+      <a href="/import" class="on">Import</a>
+    </nav>
+  </header>
+
+  <main class="glass-panel import-panel">
+    <h2>Import your chess.com games</h2>
+    <p>Stockfish checks the opening of each game, then your openings, mistakes and drills are ready. Your games are public on chess.com, so no password is needed.</p>
+    <form id="import-form">
+      <label>chess.com username
+        <input id="import-name" class="glass-input" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="50"></label>
+      <fieldset>
+        <legend>Time controls</legend>
+        <label><input type="checkbox" name="tc" value="rapid" checked> Rapid</label>
+        <label><input type="checkbox" name="tc" value="blitz" checked> Blitz</label>
+        <label><input type="checkbox" name="tc" value="bullet"> Bullet</label>
+        <label><input type="checkbox" name="tc" value="daily"> Daily</label>
+      </fieldset>
+      <label>How many
+        <select id="import-limit" class="glass-btn">
+          <option value="500">Latest 500 games (about 10 minutes)</option>
+          <option value="1000">Latest 1,000 games (about 20 minutes)</option>
+          <option value="3000" selected>Latest 3,000 games (about an hour)</option>
+          <option value="5000">Latest 5,000 games (under two hours)</option>
+        </select></label>
+      <p><button class="glass-btn primary" id="import-go">Import</button></p>
+    </form>
+    <p id="import-status" aria-live="polite"></p>
+    <p class="muted">Signed in as <span id="import-user"></span>. Only you can see your bookmarks and drill progress. Import again any time to add new games.</p>
+  </main>
+
+  <script src="/api/config.js"></script>
+  <script src="import.js?v=1"></script>
+</body>
+</html>

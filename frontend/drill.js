@@ -111,7 +111,7 @@ const live = new Map();
 async function engine(s) {
   const f = fen(s);
   if (!live.has(f)) {
-    const r = await fetch('/analyze?fen=' + encodeURIComponent(f)).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+    const r = await Engine.analyze(f);
     if (!r || r.score == null) return null;
     live.set(f, { cp: r.score, best: r.bestMove || '', pv: (r.pv || '').split(' ').filter(Boolean) });
   }

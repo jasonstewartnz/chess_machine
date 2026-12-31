@@ -324,11 +324,14 @@ def main():
     ap.add_argument("--moves", type=int, default=15, help="opening length in full moves (default 15)")
     ap.add_argument("--nodes", type=int, default=20000, help="engine nodes per position (default 20000)")
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) // 2))
+    ap.add_argument("--games-dir", type=Path, default=GAMES, help="where the .jsonl is (default chesscom_games/)")
+    ap.add_argument("--out-dir", type=Path, help="where to write the results (default: analysis/ in the games folder)")
     args = ap.parse_args()
+    out_dir = args.out_dir or args.games_dir / "analysis"
 
-    files = [GAMES / f"{args.user.lower()}.jsonl"] if args.user else sorted(GAMES.glob("*.jsonl"))
+    files = [args.games_dir / f"{args.user.lower()}.jsonl"] if args.user else sorted(args.games_dir.glob("*.jsonl"))
     if len(files) != 1 or not files[0].exists():
-        sys.exit(f"Expected one .jsonl in {GAMES}; run chesscom_download.py or pass --user")
+        sys.exit(f"Expected one .jsonl in {args.games_dir}; run chesscom_download.py or pass --user")
     user, plies = files[0].stem, args.moves * 2
 
     with open(files[0], encoding="utf-8") as f:
@@ -336,7 +339,7 @@ def main():
     games = [g for g in (parse(l, user) for l in lines) if g and len(g["ucis"]) >= 2]
     print(f"{user}: {len(games)} standard games ({len(lines) - len(games)} skipped)")
 
-    ev = Evals(GAMES / "analysis/evals.db", find_engine(), args.nodes, args.workers)
+    ev = Evals(out_dir / "evals.db", find_engine(), args.nodes, args.workers)
     ev.ensure((key(b) for g in games for b in boards(g, plies) if any(b.legal_moves)), "Openings")
 
     found = [find_mistakes(g, ev, plies) for g in games]
@@ -382,9 +385,13 @@ def main():
                       "loss": {"p": loss[0], "n": loss[1], "cause": cause} if loss else None, "m": mistakes})
 
     data = {"user": user, "generated": int(time.time()), "moves": args.moves, "games": out}
-    path = GAMES / "analysis/review-data.js"
-    path.write_text("window.REVIEW_DATA=" + json.dumps(data, separators=(",", ":")) + ";\n", encoding="utf-8")
-    print(f"Wrote {path.relative_to(ROOT)} ({path.stat().st_size / 1e6:.1f} MB)")
+    if not out:
+        sys.exit("None of those games could be analyzed.")
+    # Replaced in one step, so a page loading right now never gets half a file.
+    path, temp = out_dir / "review-data.js", out_dir / "review-data.tmp"
+    temp.write_text("window.REVIEW_DATA=" + json.dumps(data, separators=(",", ":")) + ";\n", encoding="utf-8")
+    temp.replace(path)
+    print(f"Wrote {path} ({path.stat().st_size / 1e6:.1f} MB)")
 
 
 if __name__ == "__main__":

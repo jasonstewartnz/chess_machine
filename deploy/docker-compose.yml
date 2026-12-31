@@ -1,0 +1,20 @@
+# The app has no public port. Cloudflare's tunnel is the only way in.
+services:
+  app:
+    build: ..
+    restart: unless-stopped
+    environment:
+      CHESS_ACCESS_ISSUER: ${CHESS_ACCESS_ISSUER:?set it in deploy/.env}
+      CHESS_ACCESS_AUD: ${CHESS_ACCESS_AUD:?set it in deploy/.env}
+    volumes:
+      - data:/data
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?set it in deploy/.env}
+    depends_on:
+      - app
+volumes:
+  data:
