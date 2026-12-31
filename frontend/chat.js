@@ -22,7 +22,9 @@ Accuracy rules:
 - points_given_up is win probability lost against the engine's best move.
 - Tactic themes are assigned by simple rules and are sometimes wrong. "Positional" is a catch-all.
 
-Tools: filters you leave out follow the page's current filters, which each message states. Pass "all" to ignore one.
+Tools: filters you leave out follow the page's current filters, which each message states. Pass "all" to ignore one. Wherever a tool takes a game, you can also pass its chess.com ID, the long number in a chess.com link or in one of this app's links.
+
+Links: the player may paste a link from this app, such as /drill?game=ID&ply=N or /games?game=ID&ply=N. You don't need to open it: the page message says which position it is. Look that position up with get_position, or with explore_line when only its moves are given.
 
 Show positions: whenever you mention a specific position or mistake, link it as [short label](pos:GAME:PLY) using the game and ply values from tool results, for example [3.fxe5](pos:120:4). Clicking it opens the replay board there. Use show_on_board only when asked to show something, or for the one position the answer centers on.
 
@@ -50,7 +52,7 @@ const TOOLS = [
   tool('explore_line', 'What happens after a sequence of moves from the start: results and engine evaluation for each move played next.',
     { ...FILTERS, moves: { type: 'array', items: { type: 'string' }, description: 'Moves in standard notation, both sides, e.g. ["e4","e5","f4"]. Empty for the first move.' } }, ['moves']),
   tool('get_position', 'One position in one game: evaluation, engine move, and if the player erred there, the threat, best line and punishment. Leave out game and ply for the position on the board now.',
-    { game: { type: 'integer' }, ply: { type: 'integer', description: 'Half-moves already played.' } }),
+    { game: { type: 'integer', description: 'A game value from a tool result, or a chess.com game ID.' }, ply: { type: 'integer', description: 'Half-moves already played.' } }),
   tool('show_on_board', 'Open a position on the replay board beside the chat.',
     { game: { type: 'integer' }, ply: { type: 'integer' }, show_threats: { type: 'boolean', description: 'Turn on arrows for the threat and best move.' } }, ['game', 'ply']),
 ];
@@ -93,9 +95,11 @@ const bestAt = (g, ply) => (g.bests[ply] && g.bests[ply] !== '-' ? R.san(R.board
 const lineTo = (g, ply) => R.numbered(g.sans.slice(0, ply)) || 'starting position';
 const ref = (g, ply) => ({ game: R.GAMES.indexOf(g), ply });
 
+const byId = (id) => R.GAMES.find((g) => Bookmarks.gameId(g) === String(id));
+
 function getGame(input) {
-  const g = R.GAMES[input.game];
-  if (!g) throw new Error(`No game ${input.game}. Use game values from tool results.`);
+  const g = R.GAMES[input.game] || byId(input.game);
+  if (!g) throw new Error(`No game ${input.game} in the player's analyzed games.`);
   if (!Number.isInteger(input.ply) || input.ply < 0 || input.ply > g.ucis.length) throw new Error(`ply must be 0 to ${g.ucis.length} for this game.`);
   return g;
 }
@@ -207,17 +211,39 @@ async function ask(signal) {
   return data;
 }
 
-function context() {
+// A drill can leave the game it came from, and then only its moves identify the position.
+function describePlace(g, ply, then) {
+  if (g && !then.length) return `game ${R.GAMES.indexOf(g)}, ply ${ply} (after ${lineTo(g, ply)})`;
+  return `the position after ${R.numbered([...(g ? g.sans.slice(0, ply) : []), ...then])}`;
+}
+
+// Links to this app, and chess.com game IDs, in what the player wrote.
+function linked(text) {
+  const out = [];
+  for (const [url] of text.matchAll(/\/(?:drill|games)\?[^\s)\]>"]+/g)) {
+    const q = new URLSearchParams(url.split('?')[1]), g = byId(q.get('game')), preset = R.PRESETS.find(([l]) => l === q.get('line'));
+    const then = (q.get('then') || '').replace(/[+#]/g, ' ').split(' ').filter(Boolean), ply = Number(q.get('ply')) || 0;
+    if (g && ply >= 0 && ply <= g.ucis.length) out.push(describePlace(g, ply, then));
+    else if (preset) out.push(describePlace(null, 0, [...preset[2].split(' '), ...then]));
+    else if (q.get('game')) out.push(`game ${q.get('game')}, which isn't among the analyzed games`);
+  }
+  if (!out.length) for (const [id] of text.matchAll(/\b\d{8,}\b/g)) if (byId(id)) out.push(`game ${R.GAMES.indexOf(byId(id))}, with no particular position`);
+  return out;
+}
+
+function context(text) {
   const f = $('filters'), label = (id) => $(id).selectedOptions[0].textContent;
   const dates = $('f-period').value === 'custom' ? `${$('f-from').value || 'start'} to ${$('f-to').value || 'today'}` : label('f-period');
-  const now = R.current();
+  const now = R.current(), drill = window.Drill && window.Drill.current(), links = linked(text);
   return `<page>Today: ${new Date().toDateString()}. Filters: ${label('f-color')}; ${label('f-tc')}; ${label('f-fam')}; ${dates}. `
-    + `${now.in_engine_line ? 'Board: stepping through an engine line from' : 'Board:'} game ${now.game}, ply ${now.ply}.</page>`;
+    + `${now.in_engine_line ? 'Board: stepping through an engine line from' : 'Board:'} game ${now.game}, ply ${now.ply}.`
+    + (drill ? ` Paused drill, which is what "this drill" means: ${describePlace(drill.g, drill.ply, drill.then)}.` : '')
+    + (links.length ? ` Linked in the message below: ${links.join('; ')}.` : '') + '</page>';
 }
 
 async function send(text) {
   const start = messages.length;
-  messages.push({ role: 'user', content: [{ type: 'text', text: context() }, { type: 'text', text }] });
+  messages.push({ role: 'user', content: [{ type: 'text', text: context(text) }, { type: 'text', text }] });
   bubble('you', R.esc(text));
   const reply = bubble('claude', '<span class="muted">Thinking…</span>');
   const status = reply.firstChild;

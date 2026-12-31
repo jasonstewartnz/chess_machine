@@ -220,7 +220,7 @@ function openingsView() {
 
 const PRESETS = [["Queen's Gambit", 'w', 'd4 d5 c4'], ["King's Gambit", 'w', 'e4 e5 f4'], ['vs Caro-Kann', 'w', 'e4 c6'], ['vs Englund', 'w', 'd4 e5'],
   ['London', 'w', 'd4 d5 Bf4'], ['London vs ...Nf6', 'w', 'd4 Nf6 Bf4'], ['vs 1.d4 c5', 'w', 'd4 c5'],
-  ['Scandinavian', 'b', 'e4 d5 exd5 Qxd5'], ['Italian', 'b', 'e4 e5 Nf3 Nc6 Bc4'], ['vs 1.d4', 'b', 'd4 d5'], ['vs London', 'b', 'd4 d5 Bf4']];
+  ['Scandinavian', 'b', 'e4 d5 exd5 Qxd5'], ['Italian', 'b', 'e4 e5 Nf3 Nc6 Bc4'], ['Italian with ...Be7', 'b', 'e4 e5 Nf3 Nc6 Bc4 Be7'], ['vs 1.d4', 'b', 'd4 d5'], ['vs London', 'b', 'd4 d5 Bf4']];
 
 function numbered(sans, start = 0) {
   return sans.map((s, k) => { const i = start + k; return (i % 2 === 0 ? `${i / 2 + 1}. ` : k === 0 ? `${(i + 1) / 2}... ` : '') + s; }).join(' ');
@@ -586,13 +586,13 @@ else drawReplay();
 // /drill opens a tab; /games?game=ID&ply=N opens a game. Older links put the same things after review.html#.
 function route() {
   const old = location.hash.slice(1), tab = old || location.pathname.slice(1), q = new URLSearchParams(old || location.search);
-  const g = q.has('game') && GAMES.find((x) => gameId(x) === q.get('game'));
+  const g = tab !== 'drill' && q.has('game') && GAMES.find((x) => gameId(x) === q.get('game'));
   if (g) {
     const ply = Math.max(0, Math.min(g.ucis.length, Number(q.get('ply')) || 0));
     state.find = q.get('game');
     goTab('games', `/games?game=${state.find}&ply=${ply}`);
     open(g, ply);
-  } else if (document.querySelector(`#tabs [data-tab="${CSS.escape(tab)}"]`)) goTab(tab, `/${tab}`);
+  } else if (document.querySelector(`#tabs [data-tab="${CSS.escape(tab)}"]`)) goTab(tab, `/${tab}`);    // drill.js adds its position
 }
 window.addEventListener('hashchange', route);
 window.addEventListener('popstate', route);

@@ -156,6 +156,7 @@ async function loadProgress() {
   if (!onServer) try { saved = JSON.parse(localStorage.getItem(LOCAL)); } catch { /* storage unavailable */ }
   progress = { items: {}, days: {}, ...saved };
   if (!run) restore();
+  if (link) openLink();
   if (R.tab() === 'drill') enter(); else $('drill-back').hidden = !run;
 }
 
@@ -295,6 +296,7 @@ function restore() {
 function setup() {
   clearInterval(timer);
   run = null;
+  showAddress();
   const q = opts.mode === 'lines' ? null : queue(opts.mode);
   $('drill-nav').innerHTML = '';
   const today = progress.days[new Date().toLocaleDateString('en-CA')];
@@ -322,26 +324,73 @@ function begin() {
   next();
 }
 
-function next() {
-  let item, g, n;
-  if (run.mode === 'lines') {
-    const [label, c, path] = R.PRESETS[opts.line];
-    g = R.GAMES.find((x) => x.s.startsWith(path + ' '));
-    n = path.split(' ').length;
-    item = { label, me: c === 'w' };
-  } else {
-    item = run.items.shift();
-    if (!item) { stop(); return; }
-    run.seen.push(item.k);
-    ({ g } = item);
-    n = item.ply;
-    item.me = item.g.c === 'w';
+// The address names the position being drilled: /drill?game=ID&ply=N, or ?line=London, plus the moves
+// played since then. It is read once, at load, before the page can change it.
+const link = location.pathname === '/drill' && /[?&](game|line)=/.test(location.search) ? new URLSearchParams(location.search) : null;
+
+function showAddress() {
+  if (location.protocol === 'file:') return;
+  const q = new URLSearchParams();
+  if (run) {
+    if (run.item.g) { q.set('game', Bookmarks.gameId(run.item.g)); q.set('ply', run.from); } else q.set('line', run.item.label);
+    const then = run.path.slice(run.from + 1).map((x) => x.san).join(' ');
+    if (then) q.set('then', then);
   }
+  history.replaceState(null, '', run ? `/drill?${q}` : '/drill');
+}
+
+function openLink() {
+  const line = R.PRESETS.findIndex(([l]) => l === link.get('line')), ply = Number(link.get('ply'));
+  const g = R.GAMES.find((x) => Bookmarks.gameId(x) === link.get('game'));
+  const then = (link.get('then') || '').replace(/[+#]/g, ' ').split(' ').filter(Boolean);
+  const same = run && run.path.slice(run.from + 1).map((x) => x.san).join(' ') === then.join(' ');
+  if (line >= 0) {
+    if (same && run.item.label === link.get('line')) return;    // a reload: already restored
+    Object.assign(opts, { mode: 'lines', line });
+    run = { mode: 'lines', done: 0, right: 0, items: [], seen: [] };
+    startLine(then);
+  } else if (g && Number.isInteger(ply) && ply >= 0 && ply < g.ucis.length && (ply % 2 === 0) === (g.c === 'w')) {
+    if (same && run.item.g === g && run.from === ply) return;
+    const s = fromMoves(g.ucis, ply), k = key(s);
+    let mode = 'mistakes', item = null;
+    for (const m of ['mistakes', 'punish']) if (!item && (item = problems(m).find((x) => x.k === k))) mode = m;
+    // Any position from a game can be opened, but only my mistakes count towards progress.
+    item = item ? { ...item, g, ply } : { k, s, g, ply, m: null, played: { [g.sans[ply]]: 1 }, extra: true };
+    opts.mode = mode;
+    const q = queue(mode);
+    run = { mode, done: 0, right: 0, seen: [k], items: [...q.due, ...q.fresh].filter((x) => x.k !== k) };
+    startAt(item, g, ply, then);
+  }
+}
+
+function startLine(then) {
+  const [label, c, path] = R.PRESETS[opts.line];
+  startAt({ label, me: c === 'w' }, R.GAMES.find((x) => x.s.startsWith(path + ' ')), path.split(' ').length, then);
+}
+
+function next() {
+  if (run.mode === 'lines') { startLine(); return; }
+  const item = run.items.shift();
+  if (!item) { stop(); return; }
+  run.seen.push(item.k);
+  startAt(item, item.g, item.ply);
+}
+
+// Sets up the position after the first n moves of g, plus any moves (SAN) played from there.
+function startAt(item, g, n, then = []) {
+  if (item.g) item.me = item.g.c === 'w';
   // path[i] is the position after i moves and the move that led to it.
   const path = [{ s: start(), uci: null, san: '' }];
   for (let i = 0; i < n; i++) path.push({ s: step(path[i].s, g.ucis[i]), uci: g.ucis[i], san: g.sans[i] });
   if (item.s) path[n].s = item.s;
   Object.assign(run, { item, path, from: n, counted: -1, s: path[n].s, me: item.me, moves: 0, last: path[n].uci, first: true, note: '', retry: false, slipped: false, offBook: 0, view: null });
+  for (const san of then) {
+    const u = legal(run.s).find((x) => R.san(run.s.b, x) === san);
+    if (!u) break;
+    if (run.s.w === run.me) run.moves++;
+    advance(u, san);
+    run.first = run.mode === 'lines';
+  }
   if (run.s.w === run.me) myTurn(); else theirTurn();
 }
 
@@ -427,7 +476,7 @@ async function tryMove(uci) {
     me.counted = at;
     me.done++;
     if (pass) me.right++;
-    if (me.mode !== 'lines') {
+    if (me.mode !== 'lines' && !me.item.extra) {
       record(me.item.k, pass);
       if (!pass && !rare(me.item)) { me.items.splice(RETRY_GAP, 0, me.item); me.seen = me.seen.filter((k) => k !== me.item.k); }    // comes back later this session
     }
@@ -473,6 +522,7 @@ function finish(text) {
 function draw() {
   keep();
   if (R.tab() !== 'drill') return;    // paused: another tab is using the board
+  showAddress();
   const { phase, item, result: r } = run, locked = phase === 'move' && Date.now() < run.unlock;
   const past = run.view === null ? null : run.path[run.view];
   const shown = past ? past.s : phase === 'grading' || phase === 'result' ? run.shown : run.s, arrows = [];
@@ -486,7 +536,7 @@ function draw() {
   if (phase !== 'result' && run.note) html += `<p>${esc(run.note)}</p>`;
   if (phase === 'move') {
     const ask = run.first && run.mode === 'punish' ? `You had a ${item.m.wb}% win chance here. Find the move that keeps it.`
-      : run.first && run.mode === 'mistakes' ? `You went wrong here. Find a better move.`
+      : run.first && run.mode === 'mistakes' && !item.extra ? `You went wrong here. Find a better move.`
       : run.slipped ? 'Your opponent just slipped. Punish it.' : 'Your move.';
     html += `<h2>${run.me ? 'White' : 'Black'} to play. ${ask}</h2>`;
     if (locked) html += `<div class="think"><b id="drill-count">${Math.ceil((run.unlock - Date.now()) / 1000)}</b><div>Before you move:<ul>
@@ -622,6 +672,10 @@ document.addEventListener('visibilitychange', () => {
   if (run && R.tab() === 'drill') (document.hidden ? leave : enter)();
 });
 
-window.Drill = { enter, leave };
+// The position being drilled, for the chat.
+const current = () => run && (run.item.g ? { g: run.item.g, ply: run.from, then: run.path.slice(run.from + 1).map((x) => x.san) }
+  : { g: null, ply: 0, then: run.path.slice(1).map((x) => x.san) });
+
+window.Drill = { enter, leave, current };
 loadProgress();
 })();
