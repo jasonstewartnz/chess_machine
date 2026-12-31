@@ -246,7 +246,52 @@ function mixed(items) {
   return out;
 }
 
+// ---------- spot the signs ----------
+// Half the candidates had a tactic in the saved analysis. The rest were calm there. The engine checks each one before it is shown.
+const LOADED = 12;          // a free move for them that costs me this many points is a real threat
+const CALM = 9;             // up to this many points is just the value of a tempo
+const SEARCH = 12;          // positions to check before settling for another sort
+const FIRST_PLY = 8;        // before this the positions are all book
+
+function candidates() {
+  const loaded = new Map(), calm = new Map();
+  for (const g of R.games()) for (const { i, drop } of g.mine) {
+    if (i < FIRST_PLY || g.ev[i] == null || Math.abs(g.ev[i]) > 400) continue;
+    const m = g.m.find((x) => x.p === i), hot = m && !['Positional', 'Drops a pawn'].includes(m.theme) && (m.kind === 'missed' || m.seen);
+    if (!hot && (m || drop >= NOTE)) continue;
+    const s = fromMoves(g.ucis, i), k = 'signs ' + key(s), to = hot ? loaded : calm;
+    if (!to.has(k)) to.set(k, { k, s, g, ply: i, weight: recent(g), hot });
+  }
+  return [...loaded.values(), ...[...calm.values()].filter((x) => !loaded.has(x.k))];
+}
+
+function spotQueue() {
+  const now = Date.now(), all = candidates(), at = (x) => progress.items[x.k];
+  const shuffled = (hot) => all.filter((x) => !at(x) && !!x.hot === hot).map((x) => [x, luck(x.weight)]).sort((a, b) => a[1] - b[1]).map(([x]) => x);
+  const hot = shuffled(true), calm = shuffled(false), fresh = [];
+  while (hot.length && calm.length) fresh.push((Math.random() < 0.5 ? hot : calm).shift());
+  return { all, due: all.filter((x) => at(x) && at(x).due <= now).sort((a, b) => at(a).due - at(b).due),
+    fresh: [...fresh, ...hot, ...calm], learned: all.filter((x) => at(x) && at(x).box >= 3).length };
+}
+
+// Is there a tactic, and whose? undefined: the engine isn't reachable. null: too close to call, so not worth asking.
+async function judge(s, last) {
+  if (inCheck(s.b, s.w)) return null;
+  const pass = { b: s.b, w: !s.w, c: s.c, ep: -1 };    // what they would do if I did nothing
+  const a = await engine(s), z = a && await engine(pass);
+  if (!a || !z) return undefined;
+  if (!a.pv.length || !z.pv.length) return null;
+  const cost = chance(a.cp, s.w) - chance(z.cp, s.w), mine = Signs.wins(s.b, a.pv), theirs = Signs.wins(s.b, z.pv);
+  if (last && a.pv[0].slice(2, 4) === last.slice(2, 4)) return null;    // just taking back
+  const mate = (e, w) => (w ? e.cp : -e.cp) >= 9000;
+  if (mate(a, s.w) || mine.gain >= 2) return { who: 'me', line: a.pv.slice(0, Math.max(mine.n, 1)), hot: mine.hot };
+  if (mate(z, !s.w) || (cost >= LOADED && theirs.gain >= 2)) return { who: 'them', line: z.pv.slice(0, Math.max(theirs.n, 1)), hot: theirs.hot, answer: a.pv };
+  if (mine.gain === null || theirs.gain === null || mine.gain > 0 || theirs.gain > 0 || cost > CALM) return null;
+  return { who: '', line: a.pv.slice(0, 1), hot: [] };
+}
+
 function queue(mode) {
+  if (mode === 'signs') return spotQueue();
   const now = Date.now(), all = problems(mode), at = (x) => progress.items[x.k];
   const back = (x) => at(x).due + (rare(x) ? RARE_REST * DAY : 0);
   const due = all.filter((x) => at(x) && back(x) <= now).sort((a, b) => back(a) - back(b));
@@ -258,13 +303,13 @@ const opts = { mode: 'mistakes', line: 1, think: 5 };
 let run = null;     // the running drill, or null on the setup screen
 let timer = null;
 
-const MODES = { mistakes: 'My mistakes', punish: 'Missed punishments', lines: 'Opening lines' };
+const MODES = { mistakes: 'My mistakes', punish: 'Missed punishments', lines: 'Opening lines', signs: 'Spot the signs' };
 
 // The running drill is also kept in this browser, so a reload or a second tab can pick it up.
 const RUNNING = 'drill-running', FILTERS = ['f-color', 'f-tc', 'f-fam', 'f-period', 'f-from', 'f-to'];
 
 function keep() {
-  const { items, item: { s, g, ...item }, shown, view, sel, ...rest } = run;    // positions and games are rebuilt
+  const { items, item: { s, g, ...item }, shown, view, sel, spare, again, ahead, ...rest } = run;    // positions and games are rebuilt
   try {
     localStorage.setItem(RUNNING, JSON.stringify({ ...rest, item, game: g && g.id, line: item.label, think: opts.think, at: Date.now(),
       filters: FILTERS.map((i) => $(i).value) }));
@@ -286,6 +331,7 @@ function restore() {
     const away = Date.now() - at, q = old.mode === 'lines' ? null : queue(old.mode);
     run = { ...old, view: null, sel: -1, since: old.since + away, unlock: old.unlock + away,
       items: q ? [...q.due, ...q.fresh].filter((x) => !old.seen.includes(x.k)) : [] };
+    if (run.phase === 'find' || (run.phase === 'spot' && !run.verdict)) { next(); return; }
     if (run.phase === 'grading') { run.phase = 'move'; run.last = run.path[run.path.length - 1].uci; }
     if (run.phase === 'result') run.shown = step(run.s, run.result.uci);
     if (run.phase === 'wait') theirTurn();
@@ -302,14 +348,15 @@ function setup() {
   const today = progress.days[new Date().toLocaleDateString('en-CA')];
   const about = { mistakes: 'Positions where you went wrong. The ones you reach often and lose most from come up most, in openings you play, with some one-off blunders mixed in.',
     punish: 'Your opponent slipped and you let them off. Find the move that keeps the advantage.',
-    lines: `Play an opening from the start. Replies are drawn from what your opponents really played, as often as they played it.` }[opts.mode];
+    lines: `Play an opening from the start. Replies are drawn from what your opponents really played, as often as they played it.`,
+    signs: 'Is there a tactic here, for either side, or is it quiet? Name the warning signs, then make the call. About half the positions are quiet.' }[opts.mode];
   $('drill-view').innerHTML = `
     <div class="chips">${Object.entries(MODES).map(([k, l]) => `<button class="chip ${opts.mode === k ? 'on' : ''}" data-mode="${k}">${l}</button>`).join('')}</div>
     <p class="muted">${about}${q ? ' Uses the filters above.' : ''}</p>
-    ${q ? `<p><b>${q.due.length}</b> to review, <b>${q.fresh.length.toLocaleString()}</b> new, <b>${q.learned}</b> learned${today ? `. Today: ${today.right} right, ${today.wrong} wrong` : ''}</p>`
+    ${q ? `<p><b>${q.due.length}</b> to review, ${opts.mode === 'signs' ? '' : `<b>${q.fresh.length.toLocaleString()}</b> new, `}<b>${q.learned}</b> learned${today ? `. Today: ${today.right} right, ${today.wrong} wrong` : ''}</p>`
       : `<div class="chips">${R.PRESETS.map(([l, c], i) => `<button class="chip ${opts.line === i ? 'on' : ''}" data-line-pick="${i}">${esc(l)} <span class="muted">${c === 'w' ? 'White' : 'Black'}</span></button>`).join('')}</div>`}
-    <p>Think first: <select id="drill-think" class="glass-btn" aria-label="Seconds before you can move">${[0, 5, 10, 20].map((n) => `<option value="${n}" ${opts.think === n ? 'selected' : ''}>${n ? n + ' seconds' : 'Off'}</option>`).join('')}</select>
-      <span class="muted">Locks the board at critical moments.</span></p>
+    ${opts.mode === 'signs' ? '' : `<p>Think first: <select id="drill-think" class="glass-btn" aria-label="Seconds before you can move">${[0, 5, 10, 20].map((n) => `<option value="${n}" ${opts.think === n ? 'selected' : ''}>${n ? n + ' seconds' : 'Off'}</option>`).join('')}</select>
+      <span class="muted">Locks the board at critical moments.</span></p>`}
     <p style="margin-top:1rem"><button class="glass-btn primary" data-do="start" ${q && !q.due.length && !q.fresh.length ? 'disabled' : ''}>Start</button></p>
     ${q && !q.due.length && !q.fresh.length ? '<p class="muted">Nothing left here. Change the filters, or come back when reviews are due.</p>' : ''}`;
   R.drawBoard(start().b, { flip: opts.mode === 'lines' && R.PRESETS[opts.line][1] === 'b' });
@@ -332,7 +379,7 @@ function showAddress() {
   if (location.protocol === 'file:') return;
   const q = new URLSearchParams();
   if (run) {
-    if (run.item.g) { q.set('game', Bookmarks.gameId(run.item.g)); q.set('ply', run.from); } else q.set('line', run.item.label);
+    if (run.item.g) { q.set('game', Bookmarks.gameId(run.item.g)); q.set('ply', run.from); if (run.mode === 'signs') q.set('spot', 1); } else q.set('line', run.item.label);
     const then = run.path.slice(run.from + 1).map((x) => x.san).join(' ');
     if (then) q.set('then', then);
   }
@@ -350,8 +397,15 @@ function openLink() {
     run = { mode: 'lines', done: 0, right: 0, items: [], seen: [] };
     startLine(then);
   } else if (g && Number.isInteger(ply) && ply >= 0 && ply < g.ucis.length && (ply % 2 === 0) === (g.c === 'w')) {
-    if (same && run.item.g === g && run.from === ply) return;
+    if (same && run.item.g === g && run.from === ply && (run.mode === 'signs') === link.has('spot')) return;
     const s = fromMoves(g.ucis, ply), k = key(s);
+    if (link.has('spot')) {
+      opts.mode = 'signs';
+      const q = queue('signs');
+      run = { mode: 'signs', done: 0, right: 0, seen: ['signs ' + k], items: [...q.due, ...q.fresh].filter((x) => x.k !== 'signs ' + k) };
+      spot({ k: 'signs ' + k, s, g, ply }, true);
+      return;
+    }
     let mode = 'mistakes', item = null;
     for (const m of ['mistakes', 'punish']) if (!item && (item = problems(m).find((x) => x.k === k))) mode = m;
     // Any position from a game can be opened, but only my mistakes count towards progress.
@@ -370,20 +424,116 @@ function startLine(then) {
 
 function next() {
   if (run.mode === 'lines') { startLine(); return; }
+  if (run.mode === 'signs') { nextSpot(); return; }
   const item = run.items.shift();
   if (!item) { stop(); return; }
   run.seen.push(item.k);
   startAt(item, item.g, item.ply);
 }
 
+// Finds the next position to ask about. What it should be is drawn first, so that half are quiet
+// whatever the candidates turn out to be. Checked positions of another sort are kept for later.
+async function search(me) {
+  const i = me.again.findIndex((x) => x.at <= me.done);
+  if (i >= 0) return me.again.splice(i, 1)[0];
+  const want = Math.random() < 0.5 ? '' : Math.random() < 0.5 ? 'me' : 'them', spare = () => {
+    const n = me.spare.findIndex((x) => x.verdict.who === want);
+    return n < 0 ? null : me.spare.splice(n, 1)[0];
+  };
+  let found = spare();
+  for (let n = 0; !found && me.items.length && (n < SEARCH || !me.spare.length); n++) {
+    const item = me.items.shift(), verdict = await judge(item.s, item.g.ucis[item.ply - 1]);
+    if (run !== me) return null;
+    if (verdict === undefined) { me.items.unshift(item); return undefined; }
+    if (verdict) { me.spare.push({ item, verdict }); found = spare(); }
+  }
+  return found || me.spare.shift() || null;
+}
+
+async function nextSpot() {
+  const me = run;
+  me.phase = 'find';
+  me.spare = me.spare || [];
+  me.again = me.again || [];
+  $('drill-nav').innerHTML = '';
+  $('drill-view').innerHTML = '<h2>Finding a position…</h2>';
+  const ask = await (me.ahead || search(me));
+  me.ahead = null;
+  if (run !== me || me.phase !== 'find') return;
+  if (ask === undefined) {
+    $('drill-view').innerHTML = `<h2>The engine isn't reachable</h2><p>This drill needs it to check each position. Start the app server, then try again.</p>
+      <p class="acts"><button class="glass-btn primary" data-do="next">Try again</button><button class="glass-btn" data-do="stop">End</button></p>`;
+    return;
+  }
+  if (!ask) { stop(); return; }
+  me.seen.push(ask.item.k);
+  spot(ask.item, false, ask.verdict);
+}
+
+// Shows one position to call. linked: opened by its address, so the engine hasn't looked at it yet.
+async function spot(item, linked, verdict = null) {
+  const me = run;
+  startAt(item, item.g, item.ply, [], 'spot');
+  Object.assign(me, { verdict, picked: [], call: '', sign: null, since: Date.now(), unlock: 0 });
+  draw();
+  if (!linked) { me.ahead = search(me); return; }    // look for the next one while I think
+  me.verdict = await judge(item.s, item.g.ucis[item.ply - 1]) || null;
+  if (run === me && me.item === item) { me.unsure = !me.verdict; draw(); }
+}
+
+function callIt(call) {
+  const right = (call === 'yes') === !!run.verdict.who;
+  Object.assign(run, { call, phase: 'told', took: (Date.now() - run.since) / 1000, sign: null });
+  run.done++;
+  if (right) run.right++;
+  record(run.item.k, right);
+  if (!right) (run.again = run.again || []).push({ item: run.item, verdict: run.verdict, at: run.done + RETRY_GAP });
+  draw();
+}
+
+const signsHere = () => {
+  const at = run.path[run.from], before = run.path[run.from - 1];
+  return Signs.find(at.s.b, before && before.s.b, at.uci, at.san);
+};
+
+function spotView() {
+  const { phase, verdict, picked } = run, side = run.me ? 'White' : 'Black', signs = phase === 'told' ? signsHere() : [];
+  if (phase === 'spot') {
+    if (run.unsure) return '<h2>This one is too close to call</h2><p>The engine sees neither a clear tactic nor a quiet position, or it isn\'t reachable.</p>';
+    return `<h2>${side} to play. Which signs do you see, for either side?</h2>
+      <div class="chips">${Object.entries(Signs.KINDS).map(([k, l]) => `<button class="chip ${picked.includes(k) ? 'on' : ''}" aria-pressed="${picked.includes(k)}" data-sign-kind="${k}">${l}</button>`).join('')}</div>
+      <p>So is there a tactic here, yours or theirs?</p>
+      <p class="acts"><button class="glass-btn primary" data-do="yes" ${verdict ? '' : 'disabled'}>Something's here</button><button class="glass-btn primary" data-do="quiet" ${verdict ? '' : 'disabled'}>It's quiet</button></p>`;
+  }
+  const right = (run.call === 'yes') === !!verdict.who, at = run.path[run.from].s;
+  const theirs = { ...at, w: !at.w }, line = verdict.who && esc(sanLine(verdict.who === 'me' ? at : theirs, verdict.line, 7));
+  let html = `<h2 class="${right ? 'good' : 'bad'}">${right ? 'Right' : 'Not this time'}: ${verdict.who === 'me' ? 'you have a tactic' : verdict.who ? 'they are threatening something' : 'it\'s quiet'}</h2>`;
+  if (verdict.who === 'me') html += `<p>You can play <b>${line}</b>.</p>`;
+  else if (verdict.who) html += `<p>If you ignore it, they play <b>${line}</b>. Best is <b>${esc(sanLine(at, verdict.answer, 1))}</b>.</p>`;
+  else html += `<p>Nothing wins material by force for either side. A good move here is <b>${esc(sanLine(at, verdict.line, 1))}</b>.</p>`;
+  html += `<h2>${signs.length ? 'The signs' : 'No signs here'}</h2>`;
+  for (const [k, label] of Object.entries(Signs.KINDS)) {
+    const of = signs.map((x, i) => ({ ...x, i })).filter((x) => x.kind === k), saw = picked.includes(k);
+    if (!of.length) { if (saw) html += `<p><b>${label}</b> <span class="muted">You picked this, but there isn't one.</span></p>`; continue; }
+    html += `<p><b>${label}</b> <span class="${saw ? 'good' : 'muted'}">${saw ? 'You saw it' : 'You didn\'t pick this'}</span></p><div>${of.map((x) =>
+      `<button class="item sign ${run.sign === x.i ? 'on' : ''}" data-sign="${x.i}">${esc(x.text)}${matters(x) ? ' <b class="good">This is the one that mattered</b>' : ''} <span class="muted">${x.white === run.me ? 'Your weak spot' : 'Their weak spot'}</span></button>`).join('')}</div>`;
+  }
+  if (verdict.who && !signs.some(matters)) html += '<p>None of these points straight at the tactic, so it\'s one to remember.</p>';
+  return html + `<p class="muted">${signs.length ? 'Tap a sign to see it on the board. ' : ''}${verdict.who || !signs.length ? '' : 'Signs only say where to look. Here, looking finds nothing. '}You took ${run.took.toFixed(1)}s.</p>`;
+}
+
+// The sign is about a piece the tactic takes, on the side that loses it.
+const matters = (x) => run.verdict.who && x.white === (run.verdict.who === 'me' ? !run.me : run.me) && x.kind !== 'king' && x.at.some((i) => run.verdict.hot.includes(i));
+
 // Sets up the position after the first n moves of g, plus any moves (SAN) played from there.
-function startAt(item, g, n, then = []) {
+function startAt(item, g, n, then = [], phase = '') {
   if (item.g) item.me = item.g.c === 'w';
   // path[i] is the position after i moves and the move that led to it.
   const path = [{ s: start(), uci: null, san: '' }];
   for (let i = 0; i < n; i++) path.push({ s: step(path[i].s, g.ucis[i]), uci: g.ucis[i], san: g.sans[i] });
   if (item.s) path[n].s = item.s;
-  Object.assign(run, { item, path, from: n, counted: -1, s: path[n].s, me: item.me, moves: 0, last: path[n].uci, first: true, note: '', retry: false, slipped: false, offBook: 0, view: null });
+  Object.assign(run, { item, path, from: n, counted: -1, s: path[n].s, me: item.me, moves: 0, last: path[n].uci, first: true, note: '', retry: false, slipped: false, offBook: 0, view: null, unsure: false });
+  if (phase) { run.phase = phase; run.result = null; run.sel = -1; clearInterval(timer); return; }
   for (const san of then) {
     const u = legal(run.s).find((x) => R.san(run.s.b, x) === san);
     if (!u) break;
@@ -527,12 +677,19 @@ function draw() {
   const past = run.view === null ? null : run.path[run.view];
   const shown = past ? past.s : phase === 'grading' || phase === 'result' ? run.shown : run.s, arrows = [];
   if (!past && r && !r.pass && r.refute.length) arrows.push([r.refute[0], R.RED]);
+  let rings = [];
+  if (!past && phase === 'told') {
+    const pick = run.sign === null ? null : signsHere()[run.sign], sq = name;
+    if (pick) { rings = pick.at; if (pick.line) arrows.push([sq(pick.line[0]) + sq(pick.line[1]), R.RED]); }
+    else if (run.verdict.who) arrows.push([run.verdict.line[0], run.verdict.who === 'me' ? R.GREEN : R.RED]);
+  }
   const dots = phase === 'move' && run.sel >= 0 ? legal(run.s).filter((u) => R.sq(u) === run.sel).map((u) => R.sq(u.slice(2))) : [];
-  R.drawBoard(shown.b, { flip: !run.me, last: past ? past.uci : run.last, arrows, sel: run.sel, dots });
+  R.drawBoard(shown.b, { flip: !run.me, last: past ? past.uci : run.last, arrows, rings, sel: run.sel, dots });
 
   const wrong = item.played && Object.entries(item.played).sort((a, b) => b[1] - a[1]);
   let html = `<p class="muted">${run.mode === 'lines' ? esc(item.label) : `${esc(item.g.name)}, ${R.date(item.g.t)}, ${item.g.tc}`}. ${run.done ? `${run.right} of ${run.done} right this session` : ''}</p>
     <p class="line moves">${run.path.slice(1).map(({ san }, i) => `${i % 2 === 0 ? `${i / 2 + 1}. ` : ''}<button data-look="${i + 1}" class="${viewed() === i + 1 ? 'cur' : ''}">${esc(san)}</button>`).join(' ')}</p>`;
+  if (run.mode === 'signs') html += spotView();
   if (phase !== 'result' && run.note) html += `<p>${esc(run.note)}</p>`;
   if (phase === 'move') {
     const ask = run.first && run.mode === 'punish' ? `You had a ${item.m.wb}% win chance here. Find the move that keeps it.`
@@ -560,10 +717,12 @@ function draw() {
     if (r.pass) acts = b('proceed', 'Continue', true);
     else acts = b('retry', 'Try again', true) + (r.drop == null || run.reveal ? '' : b('reveal', 'Show better move'));
   }
+  if (run.mode === 'signs') acts = b('next', phase === 'told' ? 'Next position' : 'Skip', phase === 'told');
   if (phase === 'over' || phase === 'result' || phase === 'move') acts += b('next', run.mode === 'lines' ? 'New game' : phase === 'over' ? 'Next position' : 'Skip', phase === 'over');
-  if (item.g) acts += b('game', 'See the game');
+  const asking = phase === 'spot';    // the game and the engine would give it away
+  if (item.g && !asking) acts += b('game', 'See the game');
   // Every move so far, opening at the position on the board.
-  acts += `<a class="glass-btn" href="${esc(Bookmarks.analyzerUrl({ ...place(), drill: true }))}" target="chess-analyzer">Analyze</a>` + b('bookmark', 'Bookmark');
+  acts += (asking ? '' : `<a class="glass-btn" href="${esc(Bookmarks.analyzerUrl({ ...place(), drill: true }))}" target="chess-analyzer">Analyze</a>`) + b('bookmark', 'Bookmark');
   $('drill-nav').innerHTML = `<button class="glass-btn" data-step="-1" aria-label="Back one move" ${viewed() ? '' : 'disabled'}>←</button>
     <button class="glass-btn" data-step="1" aria-label="Forward one move" ${past ? '' : 'disabled'}>→</button>`
     + (canPlayFrom() ? '<button class="glass-btn primary" data-replay="1">Play from here</button>' : '')
@@ -577,6 +736,8 @@ function stop() { run = null; forget(); setup(); }
 const ACTIONS = {
   start: begin, proceed, stop,
   next: () => next(),
+  yes: () => callIt('yes'),
+  quiet: () => callIt('quiet'),
   reveal: () => { run.reveal = true; draw(); },
   bookmark: () => Bookmarks.edit(place()),
   retry: () => { run.retry = true; run.last = null; myTurn(); },
@@ -586,6 +747,8 @@ const ACTIONS = {
 $('drill').addEventListener('click', (e) => {
   const d = e.target.closest('button') ? e.target.closest('button').dataset : {};
   if (d.mode) { opts.mode = d.mode; setup(); }
+  else if (d.signKind) { run.picked = run.picked.includes(d.signKind) ? run.picked.filter((k) => k !== d.signKind) : [...run.picked, d.signKind]; draw(); }
+  else if (d.sign) { run.view = null; run.sign = run.sign === +d.sign ? null : +d.sign; draw(); }
   else if (d.linePick) { opts.line = +d.linePick; setup(); }
   else if (d.do) { if (d.do === 'next' || d.do === 'proceed' || d.do === 'start') { if (run) run.reveal = false; } ACTIONS[d.do](); }
 });
@@ -658,8 +821,9 @@ function enter() {
     run.unlock += away;
     startTimer();
   }
+  if (leftAt && run.phase === 'spot') run.since += Date.now() - Math.max(leftAt, run.since);
   leftAt = 0;
-  draw();
+  if (run.phase !== 'find') draw();
 }
 function leave() {
   leftAt = Date.now();

@@ -636,6 +636,9 @@ p.muted { margin-bottom: 0.6rem; }
   color: inherit; font: inherit; padding: 0.55rem 0.5rem; cursor: pointer; }
 .item .line { color: var(--text-muted); font-size: 0.85rem; }
 
+.item.sign { font-size: 0.9rem; padding: 0.4rem 0.5rem; }
+.item.sign.on { background: rgba(245, 158, 11, 0.16); }
+
 .glass-btn.primary { background: var(--accent); border-color: var(--accent); }
 .glass-btn:disabled { opacity: 0.4; cursor: default; }
 #drill-view p { margin-bottom: 0.7rem; }

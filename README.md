@@ -44,7 +44,7 @@ Then open **Openings**, **Games** or **Drill** in the app. Each tab has its own 
 
 Every game keeps its chess.com ID: find one in the **Games** tab, or open `/games?game=ID&ply=N`. **Bookmark** saves a position with a note to `chesscom_games/bookmarks.json`.
 
-The **Drill** tab quizzes you on positions from those games, with replies drawn from what your opponents really played. Progress is saved in `chesscom_games/drill-progress.json`.
+The **Drill** tab quizzes you on positions from those games, with replies drawn from what your opponents really played. Progress is saved in `chesscom_games/drill-progress.json`. **Spot the signs** mixes tactical and quiet positions: you name the warning signs (`frontend/signs.js` finds them), then say whether there is a tactic.
 
 The **Progress** tab charts how often you get through the opening without a blunder, over a rolling 100 games.
 

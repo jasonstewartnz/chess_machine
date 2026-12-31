@@ -254,6 +254,7 @@ unchanged files still come from its cache."
                    ("/bookmarks.js" "frontend/bookmarks.js")
                    ("/review.js" "frontend/review.js")
                    ("/chat.js" "frontend/chat.js")
+                   ("/signs.js" "frontend/signs.js")
                    ("/drill.js" "frontend/drill.js")
                    ("/chesscom_games/analysis/review-data.js" "chesscom_games/analysis/review-data.js")))
     (push (static-file-dispatcher (first route) (merge-pathnames (second route) *default-pathname-defaults*))
