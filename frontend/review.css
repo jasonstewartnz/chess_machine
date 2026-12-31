@@ -9,7 +9,7 @@ body.review { display: block; overflow: auto; padding: 1rem 1.5rem; font-size: 1
 .filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 #f-fam { max-width: 220px; }
 
-.review-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(340px, 460px); gap: 1rem; align-items: start; }
+.review-grid { display: grid; grid-template-columns: minmax(0, 1fr) max(400px, min(50vw, 100vh - 230px)); gap: 1rem; align-items: start; }
 #board-panel { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; padding: 1rem; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
@@ -53,7 +53,13 @@ body.review { display: block; overflow: auto; padding: 1rem 1.5rem; font-size: 1
 .think { display: flex; gap: 1rem; align-items: center; background: rgba(245, 158, 11, 0.12); border-radius: 8px; padding: 0.8rem 1rem; }
 .think b { font-size: 2.2rem; font-weight: 600; min-width: 1.4em; text-align: center; font-variant-numeric: tabular-nums; }
 .think ul { margin: 0.3rem 0 0 1.1rem; }
-.drilling #board-panel > :not(#rboard) { display: none; }
+#drill-back { width: 100%; margin-bottom: 0.7rem; }
+.drilling #board-panel > :not(#rboard):not(#drill-nav) { display: none; }
+body:not(.drilling) #drill-nav { display: none; }
+.nav-row:empty { display: none; }
+.moves button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0 0.2rem; border-radius: 3px; }
+.moves button.cur { background: var(--accent); color: #fff; }
+.drilling #rboard.dragging { cursor: grabbing; }
 .drilling #rboard { cursor: pointer; touch-action: none; user-select: none; }
 
 #chat-log { height: max(320px, calc(100vh - 430px)); overflow-y: auto; padding-right: 0.5rem; }

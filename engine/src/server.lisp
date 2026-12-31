@@ -222,6 +222,15 @@
        (:best-move . ,(getf result :best-move))
        (:pv . ,(getf result :pv))))))
 
+(defun static-file-dispatcher (uri path)
+  "Serves PATH at URI. no-cache makes the browser check for a newer file on every load;
+unchanged files still come from its cache."
+  (lambda (request)
+    (when (string= (hunchentoot:script-name request) uri)
+      (lambda ()
+        (setf (hunchentoot:header-out "Cache-Control") "no-cache")
+        (hunchentoot:handle-static-file path)))))
+
 (defun start-server (&key (port 8080))
   (when *acceptor*
     (hunchentoot:stop *acceptor*))
@@ -232,25 +241,18 @@
   ;; (init-new-game-log)
   
   ;; Serve static files explicitly
-  (push (hunchentoot:create-static-file-dispatcher-and-handler 
-         "/index.html" (merge-pathnames "frontend/index.html" *default-pathname-defaults*))
-        hunchentoot:*dispatch-table*)
-  (push (hunchentoot:create-static-file-dispatcher-and-handler 
-         "/style.css" (merge-pathnames "frontend/style.css" *default-pathname-defaults*))
-        hunchentoot:*dispatch-table*)
-  (push (hunchentoot:create-static-file-dispatcher-and-handler 
-         "/main.js" (merge-pathnames "frontend/main.js" *default-pathname-defaults*))
-        hunchentoot:*dispatch-table*)
-  (dolist (route '(("/review.html" "frontend/review.html")
+  (dolist (route '(("/index.html" "frontend/index.html")
+                   ("/style.css" "frontend/style.css")
+                   ("/main.js" "frontend/main.js")
+                   ("/review.html" "frontend/review.html")
                    ("/review.css" "frontend/review.css")
                    ("/review.js" "frontend/review.js")
                    ("/chat.js" "frontend/chat.js")
                    ("/drill.js" "frontend/drill.js")
                    ("/chesscom_games/analysis/review-data.js" "chesscom_games/analysis/review-data.js")))
-    (push (hunchentoot:create-static-file-dispatcher-and-handler
-           (first route) (merge-pathnames (second route) *default-pathname-defaults*))
+    (push (static-file-dispatcher (first route) (merge-pathnames (second route) *default-pathname-defaults*))
           hunchentoot:*dispatch-table*))
-        
+
   (setf *acceptor* (make-instance 'hunchentoot:easy-acceptor :port port
                                     ;; Local only by default: /chat spends the API key.
                                     :address (or (uiop:getenv "CHESS_HOST") "127.0.0.1")))

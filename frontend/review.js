@@ -105,7 +105,7 @@ function drawBoard(board, { flip, arrows = [], rings = [], last, sel = -1, dots 
   }
   if (sel >= 0) { const [x, y] = at(sel); s += `<rect x="${x * 10}" y="${y * 10}" width="10" height="10" fill="${GREEN}" opacity=".45"/>`; }
   for (const i of rings) { const [x, y] = at(i); s += `<circle cx="${x * 10 + 5}" cy="${y * 10 + 5}" r="4.5" fill="none" stroke="${AMBER}" stroke-width=".8"/>`; }
-  board.forEach((p, i) => { if (p !== '.') { const [x, y] = at(i); s += `<image href="${WIKI + PIECES[p]}" x="${x * 10 + 0.8}" y="${y * 10 + 0.8}" width="8.4" height="8.4"/>`; } });
+  board.forEach((p, i) => { if (p !== '.') { const [x, y] = at(i); s += `<image data-sq="${i}" href="${WIKI + PIECES[p]}" x="${x * 10 + 0.8}" y="${y * 10 + 0.8}" width="8.4" height="8.4"/>`; } });
   for (const i of dots) { const [x, y] = at(i); s += `<circle cx="${x * 10 + 5}" cy="${y * 10 + 5}" r="1.5" fill="${GREEN}" opacity=".8"/>`; }
   for (const [uci, color] of arrows) {
     const [ax, ay] = at(sq(uci)).map((v) => v * 10 + 5), [bx, by] = at(sq(uci.slice(2))).map((v) => v * 10 + 5);
@@ -357,9 +357,10 @@ function goTab(tab) {
   state.tab = tab;
   state.shown = 60;
   render();
-  if (left && tab !== 'drill') drawReplay();    // the drill was using the board
+  if (left && tab !== 'drill') { window.Drill.leave(); drawReplay(); }    // the drill was using the board
 }
 $('tabs').onclick = (e) => { if (e.target.dataset.tab) goTab(e.target.dataset.tab); };
+$('drill-back').onclick = () => goTab('drill');
 $('threats').onchange = drawReplay;
 $('board-panel').addEventListener('click', (e) => {
   const d = e.target.dataset;

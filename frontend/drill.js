@@ -211,6 +211,7 @@ function setup() {
   clearInterval(timer);
   run = null;
   const q = opts.mode === 'lines' ? null : queue(opts.mode);
+  $('drill-nav').innerHTML = '';
   const today = progress.days[new Date().toLocaleDateString('en-CA')];
   const about = { mistakes: 'Positions where you went wrong, most costly and most repeated first.',
     punish: 'Your opponent slipped and you let them off. Find the move that keeps the advantage.',
@@ -237,22 +238,25 @@ function begin() {
 }
 
 function next() {
-  let item, s, history = [];
+  let item, g, n;
   if (run.mode === 'lines') {
-    const [label, c, path] = R.PRESETS[opts.line], g = R.GAMES.find((x) => x.s.startsWith(path + ' '));
-    const n = path.split(' ').length;
-    s = fromMoves(g.ucis, n);
-    history = g.sans.slice(0, n);
+    const [label, c, path] = R.PRESETS[opts.line];
+    g = R.GAMES.find((x) => x.s.startsWith(path + ' '));
+    n = path.split(' ').length;
     item = { label, me: c === 'w' };
   } else {
     item = run.items.shift();
     if (!item) { run = null; setup(); return; }
-    ({ s } = item);
-    history = item.g.sans.slice(0, item.ply);
+    ({ g } = item);
+    n = item.ply;
     item.me = item.g.c === 'w';
   }
-  Object.assign(run, { item, s, history, me: item.me, moves: 0, last: item.g && item.ply ? item.g.ucis[item.ply - 1] : null, first: true, note: '', retry: false });
-  if (s.w === run.me) myTurn(); else theirTurn();
+  // path[i] is the position after i moves and the move that led to it.
+  const path = [{ s: start(), uci: null, san: '' }];
+  for (let i = 0; i < n; i++) path.push({ s: step(path[i].s, g.ucis[i]), uci: g.ucis[i], san: g.sans[i] });
+  if (item.s) path[n].s = item.s;
+  Object.assign(run, { item, path, from: n, counted: -1, s: path[n].s, me: item.me, moves: 0, last: path[n].uci, first: true, note: '', retry: false, slipped: false, offBook: 0, view: null });
+  if (run.s.w === run.me) myTurn(); else theirTurn();
 }
 
 // Critical: I've blundered here before, or the opponent just slipped.
@@ -261,16 +265,44 @@ function critical() {
   return (run.first && run.mode !== 'lines') || errors.has(key(run.s)) || run.slipped;
 }
 
+function advance(uci, san) {
+  run.s = step(run.s, uci);
+  run.path.push({ s: run.s, uci, san });
+  run.last = uci;
+}
+
+// Look at an earlier position. null is the current one.
+function look(i) {
+  const now = run.path.length - (run.phase === 'result' || run.phase === 'grading' ? 0 : 1);   // an answered move sits after the path
+  run.view = i === null || i >= now ? null : Math.max(0, i);
+  run.sel = -1;
+  draw();
+}
+const viewed = () => (run.view === null ? run.path.length - (run.phase === 'result' || run.phase === 'grading' ? 0 : 1) : run.view);
+const canPlayFrom = () => run.view !== null && run.view >= run.from && run.path[run.view].s.w === run.me && ['move', 'result', 'over'].includes(run.phase);
+
+function playFrom(i) {
+  run.path.length = i + 1;
+  Object.assign(run, { s: run.path[i].s, last: run.path[i].uci, moves: (i - run.from) >> 1, first: run.mode === 'lines' || i === run.from,
+    note: '', retry: true, slipped: false, offBook: 0, reveal: false });
+  myTurn();
+}
+
 function myTurn() {
+  run.view = null;
   if (!legal(run.s).length) { finish(inCheck(run.s.b, run.s.w) ? 'Checkmate.' : 'Stalemate.'); return; }
   run.phase = 'move';
   run.sel = -1;
   run.result = null;
   run.since = Date.now();
   run.unlock = run.since + (critical() && !run.retry ? opts.think * 1000 : 0);
+  startTimer();
+  draw();
+}
+
+function startTimer() {
   clearInterval(timer);
   timer = setInterval(() => { if (Date.now() >= run.unlock) { clearInterval(timer); draw(); } else tick(); }, 200);
-  draw();
 }
 
 function tick() { const el = $('drill-count'); if (el) el.textContent = Math.ceil((run.unlock - Date.now()) / 1000); }
@@ -286,9 +318,7 @@ async function theirTurn() {
   const san = R.san(me.s.b, r.uci);
   me.note = r.n ? `${san}: played by ${r.n} of ${r.total} of your opponents here.` : `${san}: engine reply, since none of your games reached this position.`;
   me.offBook = r.n ? 0 : (me.offBook || 0) + 1;
-  me.history = [...me.history, san];
-  me.s = step(me.s, r.uci);
-  me.last = r.uci;
+  advance(r.uci, san);
   const after = index().evals.get(key(me.s));
   me.slipped = !!(before && after) && chance(before.cp, !me.me) - chance(after.cp, !me.me) >= 15;
   myTurn();
@@ -303,7 +333,9 @@ async function tryMove(uci) {
   const g = await grade(s, uci);
   if (run !== me || me.phase !== 'grading') return;
   const san = R.san(s.b, uci), pass = g.drop != null && g.drop < PASS;
-  if (g.drop != null && me.first && !me.retry) {
+  const at = me.path.length;
+  if (g.drop != null && me.first && at > me.counted) {    // only the first try at each move counts
+    me.counted = at;
     me.done++;
     if (pass) me.right++;
     if (me.mode !== 'lines') {
@@ -328,13 +360,12 @@ async function tryMove(uci) {
 
 function proceed() {
   const { result } = run;
-  run.history = [...run.history, result.san];
-  run.s = step(run.s, result.uci);
+  advance(result.uci, result.san);
   run.moves++;
   run.first = run.mode === 'lines';
   run.retry = false;
   run.slipped = false;
-  const over = run.mode === 'lines' ? run.history.length >= R.DATA.moves * 2 || run.offBook >= 3 : run.moves > FOLLOW_UPS;
+  const over = run.mode === 'lines' ? run.path.length > R.DATA.moves * 2 || run.offBook >= 3 : run.moves > FOLLOW_UPS;
   if (!legal(run.s).length) finish(inCheck(run.s.b, run.s.w) ? 'Checkmate.' : 'Stalemate.');
   else if (over) finish(run.mode === 'lines' ? 'End of the line.' : 'Position complete.');
   else theirTurn();
@@ -343,6 +374,7 @@ function proceed() {
 function finish(text) {
   clearInterval(timer);
   run.phase = 'over';
+  run.view = null;
   run.note = text;
   run.result = null;
   draw();
@@ -350,15 +382,17 @@ function finish(text) {
 
 // ---------- display ----------
 function draw() {
+  if (R.tab() !== 'drill') return;    // paused: another tab is using the board
   const { phase, item, result: r } = run, locked = phase === 'move' && Date.now() < run.unlock;
-  const shown = phase === 'grading' || phase === 'result' ? run.shown : run.s, arrows = [];
-  if (r && !r.pass && r.refute.length) arrows.push([r.refute[0], R.RED]);
+  const past = run.view === null ? null : run.path[run.view];
+  const shown = past ? past.s : phase === 'grading' || phase === 'result' ? run.shown : run.s, arrows = [];
+  if (!past && r && !r.pass && r.refute.length) arrows.push([r.refute[0], R.RED]);
   const dots = phase === 'move' && run.sel >= 0 ? legal(run.s).filter((u) => R.sq(u) === run.sel).map((u) => R.sq(u.slice(2))) : [];
-  R.drawBoard(shown.b, { flip: !run.me, last: run.last, arrows, sel: run.sel, dots });
+  R.drawBoard(shown.b, { flip: !run.me, last: past ? past.uci : run.last, arrows, sel: run.sel, dots });
 
   const wrong = item.played && Object.entries(item.played).sort((a, b) => b[1] - a[1]);
   let html = `<p class="muted">${run.mode === 'lines' ? esc(item.label) : `${esc(item.g.name)}, ${R.date(item.g.t)}, ${item.g.tc}`}. ${run.done ? `${run.right} of ${run.done} right this session` : ''}</p>
-    <p class="line">${esc(R.numbered(run.history))}</p>`;
+    <p class="line moves">${run.path.slice(1).map(({ san }, i) => `${i % 2 === 0 ? `${i / 2 + 1}. ` : ''}<button data-look="${i + 1}" class="${viewed() === i + 1 ? 'cur' : ''}">${esc(san)}</button>`).join(' ')}</p>`;
   if (phase !== 'result' && run.note) html += `<p>${esc(run.note)}</p>`;
   if (phase === 'move') {
     const ask = run.first && run.mode === 'punish' ? `You had a ${item.m.wb}% win chance here. Find the move that keeps it.`
@@ -388,6 +422,13 @@ function draw() {
   }
   if (phase === 'over' || phase === 'result' || phase === 'move') acts += b('next', run.mode === 'lines' ? 'New game' : phase === 'over' ? 'Next position' : 'Skip', phase === 'over');
   if (item.g) acts += b('game', 'See the game');
+  // The position on the board; after an answer that's the position before it plus the move.
+  const link = new URLSearchParams({ fen: fen(past ? past.s : run.s), ...(!past && r && { move: r.uci }) });
+  acts += `<a class="glass-btn" href="index.html?${esc(link)}" target="chess-analyzer">Analyze</a>`;
+  $('drill-nav').innerHTML = `<button class="glass-btn" data-step="-1" aria-label="Back one move" ${viewed() ? '' : 'disabled'}>←</button>
+    <button class="glass-btn" data-step="1" aria-label="Forward one move" ${past ? '' : 'disabled'}>→</button>`
+    + (canPlayFrom() ? '<button class="glass-btn primary" data-replay="1">Play from here</button>' : '')
+    + (past ? '<button class="glass-btn" data-look="">Back to current</button>' : '');
   $('drill-view').innerHTML = html + `<p class="acts">${acts}${b('stop', 'End')}</p>`;
 }
 
@@ -397,7 +438,7 @@ const ACTIONS = {
   next: () => next(),
   reveal: () => { run.reveal = true; draw(); },
   retry: () => { run.retry = true; run.last = null; myTurn(); },
-  game: () => { const { g, ply } = run.item; setup(); R.goTab('games'); R.open(g, ply); },
+  game: () => { const { g, ply } = run.item; R.goTab('games'); R.open(g, ply); },
 };
 
 $('drill').addEventListener('click', (e) => {
@@ -405,6 +446,21 @@ $('drill').addEventListener('click', (e) => {
   if (d.mode) { opts.mode = d.mode; setup(); }
   else if (d.linePick) { opts.line = +d.linePick; setup(); }
   else if (d.do) { if (d.do === 'next' || d.do === 'proceed' || d.do === 'start') { if (run) run.reveal = false; } ACTIONS[d.do](); }
+});
+function navClick(e) {
+  const d = e.target.closest('button') ? e.target.closest('button').dataset : {};
+  if (!run) return;
+  if (d.step) look(viewed() + +d.step);
+  else if ('look' in d) look(d.look ? +d.look : null);
+  else if (d.replay) playFrom(run.view);
+}
+$('drill').addEventListener('click', navClick);
+$('drill-nav').addEventListener('click', navClick);
+document.addEventListener('keydown', (e) => {
+  if (!run || R.tab() !== 'drill' || e.target.matches('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  e.preventDefault();
+  look(viewed() + (e.key === 'ArrowLeft' ? -1 : 1));
 });
 $('drill').addEventListener('change', (e) => { if (e.target.id === 'drill-think') opts.think = +e.target.value; });
 
@@ -415,7 +471,7 @@ function squareAt(e) {
   if (x < 0 || x > 7 || y < 0 || y > 7) return -1;
   return run.me ? y * 8 + x : 63 - (y * 8 + x);
 }
-const ready = () => run && R.tab() === 'drill' && run.phase === 'move' && Date.now() >= run.unlock;
+const ready = () => run && R.tab() === 'drill' && run.phase === 'move' && run.view === null && Date.now() >= run.unlock;
 
 function moveTo(to) {
   const u = legal(run.s).find((x) => R.sq(x) === run.sel && R.sq(x.slice(2)) === to);
@@ -432,12 +488,48 @@ $('rboard').addEventListener('pointerdown', (e) => {
   run.sel = p && p !== '.' && white(p) === run.me ? i : -1;
   draw();
 });
-window.addEventListener('pointerup', (e) => {
+window.addEventListener('pointermove', (e) => {
+  if (!e.buttons || !ready() || run.sel < 0) return;
+  const svg = $('rboard').querySelector('svg'), piece = svg.querySelector(`[data-sq="${run.sel}"]`), box = svg.getBoundingClientRect();
+  if (svg.lastChild !== piece) svg.append(piece);    // draw it above the others
+  piece.setAttribute('x', 80 * (e.clientX - box.left) / box.width - 4.2);
+  piece.setAttribute('y', 80 * (e.clientY - box.top) / box.height - 4.2);
+  $('rboard').classList.add('dragging');
+});
+function drop(e) {
+  $('rboard').classList.remove('dragging');
   if (!ready() || run.sel < 0) return;
-  const i = squareAt(e);
-  if (i >= 0 && i !== run.sel) moveTo(i);
+  const i = e.type === 'pointerup' ? squareAt(e) : -1;
+  if (i < 0 || i === run.sel || !moveTo(i)) draw();    // not a move: put the piece back
+}
+window.addEventListener('pointerup', drop);
+window.addEventListener('pointercancel', drop);
+
+// Switching tabs pauses the drill: its position is kept and time away isn't counted.
+let leftAt = 0;
+function enter() {
+  $('drill-back').hidden = true;
+  if (!run) { setup(); return; }
+  if (leftAt && run.phase === 'move') {
+    const away = Date.now() - Math.max(leftAt, run.since);
+    run.since += away;
+    run.unlock += away;
+    startTimer();
+  }
+  leftAt = 0;
+  draw();
+}
+function leave() {
+  leftAt = Date.now();
+  clearInterval(timer);
+  $('drill-back').hidden = !run;
+}
+
+// Looking at another browser tab, such as the analyzer, pauses it too.
+document.addEventListener('visibilitychange', () => {
+  if (run && R.tab() === 'drill') (document.hidden ? leave : enter)();
 });
 
-window.Drill = { enter: () => { if (run) draw(); else setup(); } };
+window.Drill = { enter, leave };
 loadProgress();
 })();

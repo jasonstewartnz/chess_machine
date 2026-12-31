@@ -504,8 +504,7 @@ copyFenBtn.addEventListener('click', () => {
   setTimeout(() => copyFenBtn.textContent = originalText, 2000);
 });
 
-loadFenBtn.addEventListener('click', async () => {
-  const fen = fenInput.value.trim();
+async function loadFen(fen) {
   if (!fen) return;
   try {
     const res = await fetch(`${API_BASE}/load-fen?fen=${encodeURIComponent(fen)}`, { method: 'POST' });
@@ -523,7 +522,21 @@ loadFenBtn.addEventListener('click', async () => {
   } catch (err) {
     console.error(err);
   }
-});
+}
+
+loadFenBtn.addEventListener('click', () => loadFen(fenInput.value.trim()));
+
+// Opened from a drill: index.html?fen=...&move=e2e4 loads the position, plays the move
+// if there is one (so Undo goes back to the drill position), and analyzes it.
+async function openFromLink(params) {
+  const square = (name) => (8 - Number(name[1])) * 8 + name.charCodeAt(0) - 97;
+  const move = params.get('move');
+  await loadFen(params.get('fen'));
+  if (move) await makeMove(square(move.slice(0, 2)), square(move.slice(2, 4)));
+  history.replaceState(null, '', location.pathname);   // so a reload keeps later moves
+  await fetchState();
+  await runAnalysis();
+}
 
 // PGN Navigation
 const pgnInput = document.getElementById('pgn-input');
@@ -683,6 +696,7 @@ function updateEvalBar(score) {
   let pawns = score / 100;
   let displayScore = pawns.toFixed(1);
   if (pawns > 0) displayScore = '+' + displayScore;
+  if (Math.abs(score) > 9000) displayScore = `${score < 0 ? '-' : ''}M${10000 - Math.abs(score)}`;   // forced mate
   
   evalText.textContent = displayScore;
   
@@ -717,5 +731,7 @@ function clearBestMoveHighlight() {
 }
 
 // Initial load
-fetchState();
 applyMode(currentMode);
+const linkParams = new URLSearchParams(location.search);
+if (linkParams.get('fen')) openFromLink(linkParams);
+else fetchState();
