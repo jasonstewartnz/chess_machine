@@ -22,5 +22,5 @@ Like /chat: no CORS headers and JSON only, so other websites can't write here."
 (hunchentoot:define-easy-handler (drill-progress-handler :uri "/drill-progress") ()
   (saved-json "drill-progress.json"))
 
-(hunchentoot:define-easy-handler (bookmarks-handler :uri "/bookmarks") ()
+(hunchentoot:define-easy-handler (bookmarks-handler :uri "/api/bookmarks") ()
   (saved-json "bookmarks.json"))

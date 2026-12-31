@@ -565,6 +565,9 @@ input:checked + .slider:before { transform: translateX(14px); }
 .flipped .piece {
   transition: none;
 }
+.flipped .eval-bar {
+  justify-content: flex-start;    /* White's share fills from the top */
+}
 .flipped .coordinates-ranks {
   flex-direction: column-reverse;
 }
@@ -682,3 +685,14 @@ kbd { border: 1px solid var(--glass-border); border-radius: 4px; padding: 0 0.35
   .split { grid-template-columns: minmax(0, 1fr); }
   #board-panel { position: static; max-height: none; }
 }
+
+/* Progress charts */
+.plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0.75rem; margin-top: 1rem; }
+.plots figure { background: rgba(0, 0, 0, 0.2); border-radius: 8px; padding: 0.7rem 0.9rem; }
+.plots figcaption { display: flex; justify-content: space-between; gap: 0.5rem; }
+.plots svg { display: block; width: 100%; margin: 0.4rem 0; touch-action: pan-y; }
+.plots text { font-size: 11px; fill: var(--text-muted); }
+.plots .grid { stroke: var(--glass-border); }
+.plots .trend { fill: none; stroke: var(--accent-hover); stroke-width: 2; stroke-linejoin: round; }
+.plots .dot { fill: var(--accent-hover); stroke: #131c30; stroke-width: 2; }
+.plots .began, .plots .cross line { stroke: var(--text-muted); stroke-dasharray: 3 3; }

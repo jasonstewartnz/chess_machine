@@ -20,7 +20,7 @@
 
 (format t "--------------------------------------------------------~%")
 (format t "Chess Engine Server is running at http://localhost:8080~%")
-(format t "Open frontend/index.html in your browser to play!~%")
+(format t "Open http://localhost:8080 in your browser to play!~%")
 (format t "Press Enter to stop the server and exit...~%")
 (read-line)
 (chess-engine:stop-server)

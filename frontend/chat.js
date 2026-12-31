@@ -200,7 +200,7 @@ function runTool(block) {
 let messages = [], abort = null;
 
 async function ask(signal) {
-  const res = await fetch('/chat', { method: 'POST', signal, headers: { 'content-type': 'application/json' },
+  const res = await fetch('/api/chat', { method: 'POST', signal, headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ model: MODEL, max_tokens: MAX_TOKENS, system: SYSTEM, tools: TOOLS, messages }) });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error((data && data.error && data.error.message) || `The server returned ${res.status}.`);
@@ -303,7 +303,7 @@ $('chat').addEventListener('click', (e) => {
   else if (d.ask) submit(d.ask);
 });
 
-fetch('/chat').then((r) => r.json()).then((s) => s.ready ? '' : 'Set ANTHROPIC_API_KEY and restart the server to use chat.')
-  .catch(() => 'Chat needs the app server. Start it and open http://localhost:8080/review.html.')
+fetch('/api/chat').then((r) => r.json()).then((s) => s.ready ? '' : 'Set ANTHROPIC_API_KEY and restart the server to use chat.')
+  .catch(() => 'Chat needs the app server. Start it and open http://localhost:8080/chat.')
   .then((why) => { $('chat-setup').textContent = why; $('chat-setup').hidden = !why; });
 })();

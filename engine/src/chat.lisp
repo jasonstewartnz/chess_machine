@@ -40,7 +40,7 @@ status is NIL if the API couldn't be reached."
 
 ;; No CORS headers here, and JSON is required: together these stop other websites
 ;; from spending the API key through a request to localhost.
-(hunchentoot:define-easy-handler (chat-handler :uri "/chat") ()
+(hunchentoot:define-easy-handler (chat-handler :uri "/api/chat") ()
   (setf (hunchentoot:content-type*) "application/json")
   (cond
     ((eq (hunchentoot:request-method*) :get)

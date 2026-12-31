@@ -156,7 +156,7 @@ GAMES.forEach((g) => { fams[g.fam] = (fams[g.fam] || 0) + 1; });
 $('f-fam').innerHTML = '<option value="">All openings</option>' + Object.entries(fams).sort((a, b) => b[1] - a[1])
   .map(([f, n]) => `<option value="${esc(f)}">${esc(f)} (${n})</option>`).join('');
 
-const state = { find: '', bookmarks: null, tab: 'openings', sort: 'n', dir: -1, by: 'fam', path: [], theme: '', shown: 60 };
+const state = { find: '', bookmarks: null, tab: 'openings', sort: 'n', dir: -1, by: 'fam', path: [], theme: '', shown: 60, move: 10 };
 let games = GAMES;
 
 function currentFilters() {
@@ -219,7 +219,8 @@ function openingsView() {
 }
 
 const PRESETS = [["Queen's Gambit", 'w', 'd4 d5 c4'], ["King's Gambit", 'w', 'e4 e5 f4'], ['vs Caro-Kann', 'w', 'e4 c6'], ['vs Englund', 'w', 'd4 e5'],
-  ['Scandinavian', 'b', 'e4 d5 exd5 Qxd5'], ['Italian', 'b', 'e4 e5 Nf3 Nc6 Bc4'], ['vs 1.d4', 'b', 'd4 d5']];
+  ['London', 'w', 'd4 d5 Bf4'], ['London vs ...Nf6', 'w', 'd4 Nf6 Bf4'], ['vs 1.d4 c5', 'w', 'd4 c5'],
+  ['Scandinavian', 'b', 'e4 d5 exd5 Qxd5'], ['Italian', 'b', 'e4 e5 Nf3 Nc6 Bc4'], ['vs 1.d4', 'b', 'd4 d5'], ['vs London', 'b', 'd4 d5 Bf4']];
 
 function numbered(sans, start = 0) {
   return sans.map((s, k) => { const i = start + k; return (i % 2 === 0 ? `${i / 2 + 1}. ` : k === 0 ? `${(i + 1) / 2}... ` : '') + s; }).join(' ');
@@ -321,11 +322,106 @@ async function bookmarkAction(action, id) {
   }
 }
 
+// ---------- progress ----------
+// How often I get through the first N moves without a blunder, over a rolling window of games.
+const WINDOW = 100, SHOWN = 400, MARKS = [5, 8, 10, 15];
+
+// Oldest first. Games that ended before move N without a blunder say nothing, so they are left out.
+function survival(gs, n) {
+  const out = [];
+  for (const g of gs) {
+    const bad = g.m.some((m) => m.kind === 'allowed' && (m.p >> 1) < n);
+    if (bad || g.ucis.length >= 2 * n) out.push({ t: g.t, ok: !bad });
+  }
+  return out.reverse();
+}
+
+function rolling(xs) {
+  const out = [];
+  let ok = 0;
+  xs.forEach((x, i) => {
+    ok += x.ok - (i >= WINDOW ? xs[i - WINDOW].ok : 0);
+    if (i >= WINDOW - 1) out.push({ t: x.t, v: 100 * ok / WINDOW });
+  });
+  return out;
+}
+
+async function loadBegan() {
+  state.began = 0;    // 0: loaded, but no drills yet
+  try {
+    const { days } = await (await fetch('/drill-progress')).json(), first = Object.keys(days || {}).sort()[0];
+    if (first) state.began = new Date(first + 'T00:00').getTime() / 1000;
+  } catch { /* the server is off; the chart works without it */ }
+  if (state.tab === 'progress') render();
+}
+
+const PLOT = { w: 320, h: 130, l: 36, r: 8, t: 8, b: 20 };
+const plotX = (i, n) => PLOT.l + (n < 2 ? 0 : i / (n - 1)) * (PLOT.w - PLOT.l - PLOT.r);
+const plotY = (v) => PLOT.t + (1 - v / 100) * (PLOT.h - PLOT.t - PLOT.b);
+
+function lineChart(points, label, k) {
+  const n = points.length, first = state.began ? points.findIndex((p) => p.t >= state.began) : -1, end = points[n - 1];
+  const at = (i) => `${plotX(i, n).toFixed(1)},${plotY(points[i].v).toFixed(1)}`;
+  return `<svg viewBox="0 0 ${PLOT.w} ${PLOT.h}" data-plot="${k}" role="img" aria-label="${esc(label)}: ${pct(points[0].v)} at the start of the chart, ${pct(end.v)} now">
+    ${[0, 50, 100].map((v) => `<line class="grid" x1="${PLOT.l}" x2="${PLOT.w - PLOT.r}" y1="${plotY(v)}" y2="${plotY(v)}"/><text x="${PLOT.l - 5}" y="${plotY(v) + 3}" text-anchor="end">${v}%</text>`).join('')}
+    <text x="${PLOT.l}" y="${PLOT.h - 4}">${date(points[0].t)}</text><text x="${PLOT.w - PLOT.r}" y="${PLOT.h - 4}" text-anchor="end">${date(end.t)}</text>
+    ${first > 0 ? `<line class="began" x1="${plotX(first, n)}" x2="${plotX(first, n)}" y1="${PLOT.t}" y2="${plotY(0)}"/><text x="${plotX(first, n) - 4}" y="${plotY(0) - 5}" text-anchor="end">Drills began</text>` : ''}
+    <polyline class="trend" points="${points.map((_, i) => at(i)).join(' ')}"/>
+    <circle class="dot" cx="${plotX(n - 1, n)}" cy="${plotY(end.v)}" r="4"/>
+    <g class="cross" visibility="hidden"><line y1="${PLOT.t}" y2="${plotY(0)}"/><circle class="dot" r="4"/></g></svg>`;
+}
+
+function progressView() {
+  if (state.began === undefined) loadBegan();
+  const n = state.move, groups = [['All games', games]];
+  [...groupBy(games, (g) => g.fam + g.c).values()].sort((a, b) => b.filter(lately).length - a.filter(lately).length)
+    .forEach((gs) => groups.push([`${gs[0].fam} (${gs[0].c === 'w' ? 'White' : 'Black'})`, gs]));
+  const rows = [];
+  for (const [label, gs] of groups) {
+    const xs = survival(gs, n), points = rolling(xs);
+    if (!points.length) continue;
+    const before = state.began ? points.filter((p) => p.t < state.began).pop() : null;
+    rows.push({ label, points: points.slice(-SHOWN), now: points[points.length - 1].v, before, since: state.began ? xs.filter((x) => x.t >= state.began).length : 0 });
+    if (rows.length === 7) break;
+  }
+  state.plots = rows;
+  if (!rows.length) return `<p>These filters leave fewer than ${WINDOW} games, which is too few to show a trend. Clear a filter to see it.</p>`;
+  return `<p>How often you get through move ${n} without a blunder, over your last ${WINDOW} games in each opening.</p>
+    <div class="chips">${MARKS.map((m) => `<button class="chip ${m === n ? 'on' : ''}" data-move="${m}">Move ${m}</button>`).join('')}</div>
+    <div class="scroll"><table><tr><th>Opening</th>${state.began ? '<th>When drills began</th>' : ''}<th>Now</th>${state.began ? '<th>Games since</th>' : ''}</tr>
+    ${rows.map((r) => `<tr><td>${esc(r.label)}</td>${state.began ? `<td>${r.before ? pct(r.before.v) : ''}</td>` : ''}<td><b>${pct(r.now)}</b></td>${state.began ? `<td>${r.since}</td>` : ''}</tr>`).join('')}</table></div>
+    <p class="muted">${state.began ? `Drills began ${date(state.began)}. ` : ''}Luck alone can move these by about 10 points, so look for a lasting change.</p>
+    <div class="plots">${rows.map((r, k) => `<figure><figcaption>${esc(r.label)} <b>${pct(r.now)}</b></figcaption>${lineChart(r.points, r.label, k)}<div class="tip muted">${covers(r.points)}</div></figure>`).join('')}</div>`;
+}
+const covers = (points) => `From your last ${points.length + WINDOW - 1} games`;    // each point looks back over a window
+const lately = (g) => g.t > GAMES[0].t - 31536000;
+
+// The point under the pointer, with its value below the chart.
+function hoverPlot(e) {
+  const svg = e.target.closest('svg[data-plot]');
+  document.querySelectorAll('.plots svg').forEach((s) => {
+    if (s === svg) return;
+    s.querySelector('.cross').setAttribute('visibility', 'hidden');
+    s.nextElementSibling.textContent = covers(state.plots[s.dataset.plot].points);
+  });
+  if (!svg) return;
+  const { points } = state.plots[svg.dataset.plot], box = svg.getBoundingClientRect(), n = points.length;
+  const x = (e.clientX - box.left) / box.width * PLOT.w;
+  const i = Math.max(0, Math.min(n - 1, Math.round((x - PLOT.l) / (PLOT.w - PLOT.l - PLOT.r) * (n - 1)))), p = points[i], cross = svg.querySelector('.cross');
+  const line = cross.querySelector('line'), dot = cross.querySelector('circle');
+  line.setAttribute('x1', plotX(i, n)); line.setAttribute('x2', plotX(i, n));
+  dot.setAttribute('cx', plotX(i, n)); dot.setAttribute('cy', plotY(p.v));
+  cross.setAttribute('visibility', 'visible');
+  svg.nextElementSibling.textContent = `${pct(p.v)} over the ${WINDOW} games up to ${date(p.t)}`;
+}
+$('view').addEventListener('pointermove', hoverPlot);
+$('view').addEventListener('pointerleave', hoverPlot);
+
 function render() {
   tiles();
   document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.classList.toggle('on', b.dataset.tab === state.tab));
   const own = state.tab === 'chat' || state.tab === 'drill';    // these tabs draw themselves
-  $('tiles').hidden = own || state.tab === 'bookmarks';
+  $('tiles').hidden = own || state.tab === 'bookmarks' || state.tab === 'progress';
   $('filters').hidden = state.tab === 'bookmarks';
   $('chat').hidden = state.tab !== 'chat';
   $('drill').hidden = state.tab !== 'drill';
@@ -335,7 +431,7 @@ function render() {
   if (own) return;
   if (state.tab === 'bookmarks') { $('view').innerHTML = bookmarksView(); return; }
   $('view').innerHTML = !games.length ? '<p>No games match these filters.</p>'
-    : { openings: openingsView, tree: treeView, mistakes: mistakesView, games: gamesView }[state.tab]();
+    : { openings: openingsView, tree: treeView, mistakes: mistakesView, games: gamesView, progress: progressView }[state.tab]();
 }
 
 // ---------- replay ----------
@@ -399,12 +495,15 @@ function nav(cmd) {
 // ---------- events ----------
 $('filters').addEventListener('change', applyFilters);
 $('f-clear').onclick = () => { ['f-color', 'f-tc', 'f-fam', 'f-period', 'f-from', 'f-to'].forEach((i) => { $(i).value = ''; }); applyFilters(); };
-function goTab(tab) {
+// at: this address is already the current one, so tidy it instead of adding a step to the browser's history.
+function goTab(tab, at) {
   const left = state.tab === 'drill';
   state.tab = tab;
   state.shown = 60;
   if (tab === 'bookmarks') state.bookmarks = null;    // may have changed in another tab
-  history.replaceState(null, '', `#${tab}`);
+  if (location.protocol === 'file:') history.replaceState(null, '', `#${tab}`);
+  else if (at) history.replaceState(null, '', at);
+  else if (location.pathname !== `/${tab}`) history.pushState(null, '', `/${tab}`);
   render();
   if (left && tab !== 'drill') { window.Drill.leave(); drawReplay(); }    // the drill was using the board
 }
@@ -445,10 +544,11 @@ function treeGo(path) {
 }
 
 $('view').addEventListener('click', (e) => {
-  const el = e.target.closest('[data-sort],[data-by],[data-fam],[data-preset],[data-depth],[data-san],[data-theme],[data-more],[data-game],[data-mark]');
+  const el = e.target.closest('[data-sort],[data-by],[data-fam],[data-preset],[data-depth],[data-san],[data-theme],[data-more],[data-game],[data-mark],[data-move]');
   if (!el) return;
   const d = el.dataset;
   if (d.mark) bookmarkAction(d.mark, d.id);
+  else if (d.move) { state.move = +d.move; render(); }
   else if (d.sort) { state.dir = state.sort === d.sort ? -state.dir : -1; state.sort = d.sort; render(); }
   else if (d.by) { state.by = d.by; render(); }
   else if (d.fam) { $('f-fam').value = d.fam; $('f-color').value = d.c; state.by = 'name'; applyFilters(); }
@@ -483,22 +583,26 @@ const firstBad = GAMES.find((g) => g.blundered);
 if (firstBad) open(firstBad, firstBad.m.find((m) => m.kind === 'allowed').p);
 else drawReplay();
 
-// review.html#drill opens a tab; review.html#game=ID&ply=N opens a game.
-function followHash() {
-  const hash = location.hash.slice(1), q = new URLSearchParams(hash);
+// /drill opens a tab; /games?game=ID&ply=N opens a game. Older links put the same things after review.html#.
+function route() {
+  const old = location.hash.slice(1), tab = old || location.pathname.slice(1), q = new URLSearchParams(old || location.search);
   const g = q.has('game') && GAMES.find((x) => gameId(x) === q.get('game'));
   if (g) {
+    const ply = Math.max(0, Math.min(g.ucis.length, Number(q.get('ply')) || 0));
     state.find = q.get('game');
-    goTab('games');
-    open(g, Math.max(0, Math.min(g.ucis.length, Number(q.get('ply')) || 0)));
-  } else if (document.querySelector(`#tabs [data-tab="${CSS.escape(hash)}"]`) && hash !== state.tab) goTab(hash);
+    goTab('games', `/games?game=${state.find}&ply=${ply}`);
+    open(g, ply);
+  } else if (document.querySelector(`#tabs [data-tab="${CSS.escape(tab)}"]`)) goTab(tab, `/${tab}`);
 }
-window.addEventListener('hashchange', followHash);
-window.addEventListener('load', followHash);    // after drill.js and chat.js
+window.addEventListener('hashchange', route);
+window.addEventListener('popstate', route);
+window.addEventListener('load', route);    // after drill.js and chat.js
+
+window.name = 'chess-review';    // the analyzer's Back to drill link returns to this tab
 
 // Used by chat.js and drill.js.
 window.Review = {
-  DATA, GAMES, currentFilters, select, stats, groupBy, repeated, numbered, boardAt, attacks, loose, sq, winProb, date, esc, open,
+  DATA, GAMES, currentFilters, applyFilters, select, stats, groupBy, repeated, numbered, boardAt, attacks, loose, sq, winProb, date, esc, open,
   START, PRESETS, RED, play, san, drawBoard, goTab, placeInGame, tab: () => state.tab, games: () => games,
   current: () => ({ game: GAMES.indexOf(cur.g), ply: cur.ply, in_engine_line: !!cur.line }),
   setThreats: (on) => { $('threats').checked = on; },

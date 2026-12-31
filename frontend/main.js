@@ -574,7 +574,7 @@ async function openPlace({ moves = [], ply = 0, fen = '', title = '', game = '',
   else await goToMove(ply);
 }
 
-// index.html?moves=...&ply=..., from the review page.
+// /?moves=...&ply=..., from the review page.
 function openFromLink(params) {
   return openPlace({
     moves: (params.get('moves') || '').split(' ').filter(Boolean), ply: Number(params.get('ply')) || 0, fen: params.get('fen') || '',
@@ -763,7 +763,7 @@ function showSource() {
   el.append(source.title);
   if (source.game) {
     const link = document.createElement('a');
-    link.href = `review.html#game=${encodeURIComponent(source.game)}`;
+    link.href = `/games?game=${encodeURIComponent(source.game)}`;
     link.textContent = `game ${source.game}`;
     el.append(', ', link);
   }
@@ -941,5 +941,9 @@ savedEl.addEventListener('click', (e) => {
 // Initial load
 applyMode(currentMode);
 const linkParams = new URLSearchParams(location.search);
+if (linkParams.has('drill')) {    // opened from a drill, so offer the way back to it
+  document.getElementById('drill-back').hidden = false;
+  document.querySelector('#tabs [data-tab=drill]').target = 'chess-review';
+}
 if (linkParams.has('moves') || linkParams.has('fen')) openFromLink(linkParams);
 else fetchState();

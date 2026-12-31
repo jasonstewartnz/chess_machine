@@ -12,9 +12,6 @@
   (setf (hunchentoot:header-out "Access-Control-Allow-Headers") "Content-Type, Accept"))
 
 ;; Top-level handlers
-(hunchentoot:define-easy-handler (root-handler :uri "/") ()
-  (hunchentoot:redirect "/index.html"))
-
 (hunchentoot:define-easy-handler (state-handler :uri "/state") ()
   (handle-cors)
   (setf (hunchentoot:content-type*) "application/json")
@@ -240,8 +237,17 @@ unchanged files still come from its cache."
   
   ;; (init-new-game-log)
   
-  ;; Serve static files explicitly
-  (dolist (route '(("/index.html" "frontend/index.html")
+  ;; Serve static files explicitly. Each review tab has its own address; review.js reads it.
+  (dolist (route '(("/" "frontend/index.html")
+                   ("/openings" "frontend/review.html")
+                   ("/tree" "frontend/review.html")
+                   ("/mistakes" "frontend/review.html")
+                   ("/games" "frontend/review.html")
+                   ("/drill" "frontend/review.html")
+                   ("/progress" "frontend/review.html")
+                   ("/bookmarks" "frontend/review.html")
+                   ("/chat" "frontend/review.html")
+                   ("/index.html" "frontend/index.html")    ; old links
                    ("/style.css" "frontend/style.css")
                    ("/main.js" "frontend/main.js")
                    ("/review.html" "frontend/review.html")

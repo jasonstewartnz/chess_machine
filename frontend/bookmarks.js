@@ -10,14 +10,14 @@ window.Bookmarks = (() => {
 
   // The file is always read again before a change, so two open tabs can't overwrite each other's notes.
   async function load() {
-    const res = await fetch('/bookmarks').catch(() => null);
+    const res = await fetch('/api/bookmarks').catch(() => null);
     if (!res || !res.ok) throw new Error("Can't reach your bookmarks. Restart the app server and try again.");
     return (await res.json()).items || [];
   }
 
   async function change(edit) {
     const items = edit(await load());
-    const res = await fetch('/bookmarks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items }) }).catch(() => null);
+    const res = await fetch('/api/bookmarks', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items }) }).catch(() => null);
     if (!res || !res.ok) throw new Error("Couldn't save. Is the app server running?");
     document.dispatchEvent(new CustomEvent('bookmarks-changed', { detail: items }));
   }
@@ -29,7 +29,8 @@ window.Bookmarks = (() => {
     if (p.game) q.set('game', p.game);
     if (p.title) q.set('title', p.title);
     if (p.flip) q.set('flip', '1');
-    return `index.html?${q}`;
+    if (p.drill) q.set('drill', '1');
+    return `/?${q}`;
   }
 
   let dialog = null;

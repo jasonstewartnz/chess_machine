@@ -30,7 +30,7 @@ A professional-grade chess engine and analysis tool built with a **Common Lisp**
     ```bash
     sbcl --script start.lisp
     ```
-3.  Open `frontend/index.html` in your browser.
+3.  Open http://localhost:8080 in your browser.
 
 ## Reviewing Your chess.com Games
 
@@ -40,11 +40,13 @@ python3 scripts/chesscom_download.py USERNAME      # fetch new games
 python3 scripts/analyze_games.py                   # evaluate new positions only
 ```
 
-Then open **Game Review** in the app, or `frontend/review.html` directly. `python3 scripts/opening_report.py --since 2026-01-01` prints the same findings as text. Games and cached evaluations live in `chesscom_games/` (gitignored).
+Then open **Openings**, **Games** or **Drill** in the app. Each tab has its own address, such as http://localhost:8080/drill. `python3 scripts/opening_report.py --since 2026-01-01` prints the same findings as text. Games and cached evaluations live in `chesscom_games/` (gitignored).
 
-Every game keeps its chess.com ID: find one in the **Games** tab, or open `review.html#game=ID&ply=N`. **Bookmark** saves a position with a note to `chesscom_games/bookmarks.json`.
+Every game keeps its chess.com ID: find one in the **Games** tab, or open `/games?game=ID&ply=N`. **Bookmark** saves a position with a note to `chesscom_games/bookmarks.json`.
 
 The **Drill** tab quizzes you on positions from those games, with replies drawn from what your opponents really played. Progress is saved in `chesscom_games/drill-progress.json`.
+
+The **Progress** tab charts how often you get through the opening without a blunder, over a rolling 100 games.
 
 The **Chat** tab answers questions about your games using the Claude API. Set `ANTHROPIC_API_KEY` in the shell that starts the server. The server listens on localhost only; set `CHESS_HOST=0.0.0.0` to change that.
 

@@ -11,6 +11,9 @@ const NOTE = 5;             // passes, but worth showing the better move
 const FOLLOW_UPS = 2;       // more of my moves after solving a mistake
 const INTERVALS = [1, 3, 7, 21, 60];   // days until a solved position comes back
 const DAY = 86400000;
+const RARE_REST = 20;        // extra days before a position I've only ever reached once comes back
+const ONE_OFFS = 1 / 6;       // share of new positions that I've only ever reached once
+const RETRY_GAP = 8;         // other positions shown before a missed one returns
 
 // ---------- rules ----------
 // A state is { b: board array, w: white to move, c: castling rights, ep: square or -1 }.
@@ -82,7 +85,7 @@ function sanLine(s, ucis, n = 6) {
 let known = null;
 function index() {
   if (known) return known;
-  const evals = new Map(), replies = new Map(), errors = new Map();
+  const evals = new Map(), replies = new Map(), errors = new Map(), reached = new Map();
   for (const g of R.GAMES) {
     let s = start();
     for (let i = 0; i < g.ev.length; i++) {
@@ -94,13 +97,14 @@ function index() {
         const m = replies.get(k), u = g.ucis[i];
         m.set(u, (m.get(u) || 0) + 1);
       } else {
+        reached.set(k, (reached.get(k) || 0) + 1);
         const bad = g.m.find((x) => x.p === i);
         if (bad) errors.set(k, [...(errors.get(k) || []), bad]);
       }
       s = step(s, g.ucis[i]);
     }
   }
-  return (known = { evals, replies, errors });
+  return (known = { evals, replies, errors, reached });
 }
 
 const live = new Map();
@@ -151,7 +155,8 @@ async function loadProgress() {
   } catch { /* opened as a file, or the server is off */ }
   if (!onServer) try { saved = JSON.parse(localStorage.getItem(LOCAL)); } catch { /* storage unavailable */ }
   progress = { items: {}, days: {}, ...saved };
-  if (R.tab() === 'drill') setup();
+  if (!run) restore();
+  if (R.tab() === 'drill') enter(); else $('drill-back').hidden = !run;
 }
 
 async function saveProgress() {
@@ -177,13 +182,17 @@ function record(k, right) {
 }
 
 // ---------- choosing positions ----------
+const recent = (g) => 0.5 ** ((Date.now() / 1000 - g.t) / 31536000);    // a year-old game counts half
+const opening = (g) => g.fam + g.c;
+const rare = (x) => x.reached < 2;
+
 function problems(mode) {
   const items = new Map(), kind = mode === 'punish' ? 'missed' : 'allowed';
   const add = (g, i, d, m) => {
     const s = fromMoves(g.ucis, i), k = key(s);
     if (!items.has(k)) items.set(k, { k, s, g, ply: i, m, weight: 0, played: {} });   // games are newest first
     const it = items.get(k);
-    it.weight += d * 0.5 ** ((Date.now() / 1000 - g.t) / 31536000);   // a year-old mistake counts half
+    it.weight += d * recent(g);
     it.played[g.sans[i]] = (it.played[g.sans[i]] || 0) + 1;
   };
   for (const g of R.games()) {
@@ -191,13 +200,56 @@ function problems(mode) {
     // Habits just under the blunder line count too, if they cost enough to fail the drill.
     if (kind === 'allowed') g.mine.forEach((x) => { if (x.drop >= PASS && !g.m.some((m) => m.p === x.i)) add(g, x.i, x.drop, null); });
   }
-  return [...items.values()].sort((a, b) => b.weight - a.weight);
+  const { reached } = index();
+  for (const it of items.values()) {
+    it.reached = reached.get(it.k);
+    it.weight *= it.reached / (it.reached + 3);
+  }
+  return [...items.values()];
+}
+
+// Missing a mate is worth practicing even if that exact position never comes back.
+const urgency = (m) => (!m || m.theme !== 'Mating attack' ? 1 : m.ref.includes('#') && !m.ref.includes(' ') ? 20 : 5);
+
+// Sorting by this gives a random order where larger weights tend to come first.
+const luck = (weight) => -Math.log(1 - Math.random()) / weight;
+
+// A random order. Each draw picks an opening, as often as I play it, then a position in it, by weight.
+function draws(items) {
+  const share = new Map(), groups = new Map(), out = [];
+  for (const g of R.games()) share.set(opening(g), (share.get(opening(g)) || 0) + recent(g));
+  for (const it of items) {
+    it.luck = luck(it.weight);
+    const o = opening(it.g);
+    if (!groups.has(o)) groups.set(o, []);
+    groups.get(o).push(it);
+  }
+  groups.forEach((x) => x.sort((a, b) => b.luck - a.luck));    // drawn from the end
+  let total = [...groups.keys()].reduce((a, o) => a + share.get(o), 0);
+  while (groups.size) {
+    let x = Math.random() * total, o;
+    for (o of groups.keys()) if ((x -= share.get(o)) < 0) break;
+    out.push(groups.get(o).pop());
+    if (!groups.get(o).length) { groups.delete(o); total -= share.get(o); }
+  }
+  return out;
+}
+
+// Mostly positions I reach again and again, with one-offs mixed in.
+function mixed(items) {
+  const often = draws(items.filter((x) => !rare(x))).reverse();
+  // The opening doesn't matter for a one-off. Squaring favors the real disasters among thousands of small slips.
+  const once = items.filter(rare).map((x) => [x, luck(x.weight ** 2 * urgency(x.m))]).sort((a, b) => b[1] - a[1]).map(([x]) => x);
+  const out = [];
+  while (often.length || once.length) out.push((!often.length || (once.length && Math.random() < ONE_OFFS) ? once : often).pop());
+  return out;
 }
 
 function queue(mode) {
   const now = Date.now(), all = problems(mode), at = (x) => progress.items[x.k];
-  const due = all.filter((x) => at(x) && at(x).due <= now).sort((a, b) => at(a).due - at(b).due);
-  return { all, due, fresh: all.filter((x) => !at(x)), learned: all.filter((x) => at(x) && at(x).box >= 3).length };
+  const back = (x) => at(x).due + (rare(x) ? RARE_REST * DAY : 0);
+  const due = all.filter((x) => at(x) && back(x) <= now).sort((a, b) => back(a) - back(b));
+  return { all, due, fresh: mixed(all.filter((x) => !at(x))), learned: all.filter((x) => at(x) && at(x).box >= 3).length };
 }
 
 // ---------- session ----------
@@ -207,13 +259,46 @@ let timer = null;
 
 const MODES = { mistakes: 'My mistakes', punish: 'Missed punishments', lines: 'Opening lines' };
 
+// The running drill is also kept in this browser, so a reload or a second tab can pick it up.
+const RUNNING = 'drill-running', FILTERS = ['f-color', 'f-tc', 'f-fam', 'f-period', 'f-from', 'f-to'];
+
+function keep() {
+  const { items, item: { s, g, ...item }, shown, view, sel, ...rest } = run;    // positions and games are rebuilt
+  try {
+    localStorage.setItem(RUNNING, JSON.stringify({ ...rest, item, game: g && g.id, line: item.label, think: opts.think, at: Date.now(),
+      filters: FILTERS.map((i) => $(i).value) }));
+  } catch { /* storage unavailable */ }
+}
+function forget() { try { localStorage.removeItem(RUNNING); } catch { /* storage unavailable */ } }
+
+function restore() {
+  try {
+    const { game, line, think, at, filters, ...old } = JSON.parse(localStorage.getItem(RUNNING)) || {};
+    if (!old.path) return;
+    const g = game && R.GAMES.find((x) => x.id === game), pick = R.PRESETS.findIndex(([l]) => l === line);
+    if (old.mode === 'lines' ? pick < 0 : !g) { forget(); return; }    // no longer in the data
+    FILTERS.forEach((i, n) => { $(i).value = filters[n]; });
+    R.applyFilters();
+    Object.assign(opts, { mode: old.mode, think }, pick < 0 ? {} : { line: pick });
+    if (g) Object.assign(old.item, { g, s: old.path[old.from].s });
+    old.s = old.path[old.path.length - 1].s;
+    const away = Date.now() - at, q = old.mode === 'lines' ? null : queue(old.mode);
+    run = { ...old, view: null, sel: -1, since: old.since + away, unlock: old.unlock + away,
+      items: q ? [...q.due, ...q.fresh].filter((x) => !old.seen.includes(x.k)) : [] };
+    if (run.phase === 'grading') { run.phase = 'move'; run.last = run.path[run.path.length - 1].uci; }
+    if (run.phase === 'result') run.shown = step(run.s, run.result.uci);
+    if (run.phase === 'wait') theirTurn();
+    else if (run.phase === 'move') startTimer();
+  } catch { run = null; forget(); }
+}
+
 function setup() {
   clearInterval(timer);
   run = null;
   const q = opts.mode === 'lines' ? null : queue(opts.mode);
   $('drill-nav').innerHTML = '';
   const today = progress.days[new Date().toLocaleDateString('en-CA')];
-  const about = { mistakes: 'Positions where you went wrong, most costly and most repeated first.',
+  const about = { mistakes: 'Positions where you went wrong. The ones you reach often and lose most from come up most, in openings you play, with some one-off blunders mixed in.',
     punish: 'Your opponent slipped and you let them off. Find the move that keeps the advantage.',
     lines: `Play an opening from the start. Replies are drawn from what your opponents really played, as often as they played it.` }[opts.mode];
   $('drill-view').innerHTML = `
@@ -229,7 +314,7 @@ function setup() {
 }
 
 function begin() {
-  run = { mode: opts.mode, done: 0, right: 0, items: [] };
+  run = { mode: opts.mode, done: 0, right: 0, items: [], seen: [] };
   if (opts.mode !== 'lines') {
     const q = queue(opts.mode);
     run.items = [...q.due, ...q.fresh];
@@ -246,7 +331,8 @@ function next() {
     item = { label, me: c === 'w' };
   } else {
     item = run.items.shift();
-    if (!item) { run = null; setup(); return; }
+    if (!item) { stop(); return; }
+    run.seen.push(item.k);
     ({ g } = item);
     n = item.ply;
     item.me = item.g.c === 'w';
@@ -343,7 +429,7 @@ async function tryMove(uci) {
     if (pass) me.right++;
     if (me.mode !== 'lines') {
       record(me.item.k, pass);
-      if (!pass) me.items.splice(3, 0, me.item);    // comes back a few positions later
+      if (!pass && !rare(me.item)) { me.items.splice(RETRY_GAP, 0, me.item); me.seen = me.seen.filter((k) => k !== me.item.k); }    // comes back later this session
     }
   }
   const past = me.first && me.item.m && s === me.item.s ? me.item.m : (index().errors.get(key(s)) || [])[0];
@@ -385,6 +471,7 @@ function finish(text) {
 
 // ---------- display ----------
 function draw() {
+  keep();
   if (R.tab() !== 'drill') return;    // paused: another tab is using the board
   const { phase, item, result: r } = run, locked = phase === 'move' && Date.now() < run.unlock;
   const past = run.view === null ? null : run.path[run.view];
@@ -426,7 +513,7 @@ function draw() {
   if (phase === 'over' || phase === 'result' || phase === 'move') acts += b('next', run.mode === 'lines' ? 'New game' : phase === 'over' ? 'Next position' : 'Skip', phase === 'over');
   if (item.g) acts += b('game', 'See the game');
   // Every move so far, opening at the position on the board.
-  acts += `<a class="glass-btn" href="${esc(Bookmarks.analyzerUrl(place()))}" target="chess-analyzer">Analyze</a>` + b('bookmark', 'Bookmark');
+  acts += `<a class="glass-btn" href="${esc(Bookmarks.analyzerUrl({ ...place(), drill: true }))}" target="chess-analyzer">Analyze</a>` + b('bookmark', 'Bookmark');
   $('drill-nav').innerHTML = `<button class="glass-btn" data-step="-1" aria-label="Back one move" ${viewed() ? '' : 'disabled'}>←</button>
     <button class="glass-btn" data-step="1" aria-label="Forward one move" ${past ? '' : 'disabled'}>→</button>`
     + (canPlayFrom() ? '<button class="glass-btn primary" data-replay="1">Play from here</button>' : '')
@@ -435,8 +522,10 @@ function draw() {
 }
 
 // ---------- events ----------
+function stop() { run = null; forget(); setup(); }
+
 const ACTIONS = {
-  start: begin, proceed, stop: setup,
+  start: begin, proceed, stop,
   next: () => next(),
   reveal: () => { run.reveal = true; draw(); },
   bookmark: () => Bookmarks.edit(place()),
