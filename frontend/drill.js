@@ -254,7 +254,7 @@ function queue(mode) {
 }
 
 // ---------- session ----------
-const opts = { mode: 'mistakes', line: 1, think: 5 };
+const opts = { mode: 'mistakes', line: Math.min(1, R.PRESETS.length - 1), think: 5 };
 let run = null;     // the running drill, or null on the setup screen
 let timer = null;
 
@@ -297,7 +297,7 @@ function setup() {
   clearInterval(timer);
   run = null;
   showAddress();
-  const q = opts.mode === 'lines' ? null : queue(opts.mode);
+  const q = opts.mode === 'lines' ? null : queue(opts.mode), empty = q ? !q.due.length && !q.fresh.length : !R.PRESETS.length;
   $('drill-nav').innerHTML = '';
   const today = progress.days[new Date().toLocaleDateString('en-CA')];
   const about = { mistakes: 'Positions where you went wrong. The ones you reach often and lose most from come up most, in openings you play, with some one-off blunders mixed in.',
@@ -307,12 +307,12 @@ function setup() {
     <div class="chips">${Object.entries(MODES).map(([k, l]) => `<button class="chip ${opts.mode === k ? 'on' : ''}" data-mode="${k}">${l}</button>`).join('')}</div>
     <p class="muted">${about}${q ? ' Uses the filters above.' : ''}</p>
     ${q ? `<p><b>${q.due.length}</b> to review, <b>${q.fresh.length.toLocaleString()}</b> new, <b>${q.learned}</b> learned${today ? `. Today: ${today.right} right, ${today.wrong} wrong` : ''}</p>`
-      : `<div class="chips">${R.PRESETS.map(([l, c], i) => `<button class="chip ${opts.line === i ? 'on' : ''}" data-line-pick="${i}">${esc(l)} <span class="muted">${c === 'w' ? 'White' : 'Black'}</span></button>`).join('')}</div>`}
+      : `<div class="chips">${R.PRESETS.map(([l, c], i) => `<button class="chip ${opts.line === i ? 'on' : ''}" data-line-pick="${i}">${esc(l.replace(/ \((White|Black)\)$/, ''))} <span class="muted">${c === 'w' ? 'White' : 'Black'}</span></button>`).join('')}</div>`}
     <p>Think first: <select id="drill-think" class="glass-btn" aria-label="Seconds before you can move">${[0, 5, 10, 20].map((n) => `<option value="${n}" ${opts.think === n ? 'selected' : ''}>${n ? n + ' seconds' : 'Off'}</option>`).join('')}</select>
       <span class="muted">Locks the board at critical moments.</span></p>
-    <p style="margin-top:1rem"><button class="glass-btn primary" data-do="start" ${q && !q.due.length && !q.fresh.length ? 'disabled' : ''}>Start</button></p>
-    ${q && !q.due.length && !q.fresh.length ? '<p class="muted">Nothing left here. Change the filters, or come back when reviews are due.</p>' : ''}`;
-  R.drawBoard(start().b, { flip: opts.mode === 'lines' && R.PRESETS[opts.line][1] === 'b' });
+    <p style="margin-top:1rem"><button class="glass-btn primary" data-do="start" ${empty ? 'disabled' : ''}>Start</button></p>
+    ${empty ? `<p class="muted">${q ? 'Nothing left here. Change the filters, or come back when reviews are due.' : 'Import more games to practice your openings.'}</p>` : ''}`;
+  R.drawBoard(start().b, { flip: !q && !empty && R.PRESETS[opts.line][1] === 'b' });
 }
 
 function begin() {

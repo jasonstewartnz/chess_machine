@@ -14,7 +14,7 @@ Connect with SSH, then install Docker and get the code:
 
 ```bash
 curl -fsSL https://get.docker.com | sudo sh
-git clone --branch hosted https://github.com/jasonstewartnz/chess_machine.git
+git clone https://github.com/jasonstewartnz/chess_machine.git
 cd chess_machine/deploy && cp .env.example .env && chmod 600 .env
 ```
 

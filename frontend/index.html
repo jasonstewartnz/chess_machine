@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Chess Machine</title>
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
 </head>
 <body>
@@ -21,8 +21,14 @@
       <a href="/bookmarks" data-tab="bookmarks">Bookmarks</a>
       <a href="/chat" data-tab="chat">Chat</a>
       <a href="/import" id="nav-import" hidden>Import</a>
+      <a href="/help">Help</a>
     </nav>
   </header>
+
+  <section id="welcome" class="glass-panel" hidden>
+    <p><b>New here?</b> This app finds where your chess.com openings go wrong, then drills you on those positions. Start by importing your games.</p>
+    <p class="acts"><a class="glass-btn primary" href="/import">Import your games</a> <a class="glass-btn" href="/help">How it works</a></p>
+  </section>
 
   <div class="split">
     <main class="board-container glass-panel">
@@ -120,7 +126,7 @@
 
   <script src="/api/config.js"></script>
   <script src="engine.js?v=1"></script>
-  <script src="bookmarks.js?v=12"></script>
+  <script src="bookmarks.js?v=13"></script>
   <script src="main.js?v=12"></script>
 </body>
 </html>

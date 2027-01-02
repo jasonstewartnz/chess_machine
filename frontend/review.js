@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id);
 const DATA = window.REVIEW_DATA;
 if (!DATA) {
   $('view').innerHTML = window.CHESS && window.CHESS.hosted
-    ? '<p>None of your games are here yet.</p><p><a class="glass-btn primary" href="/import">Import your chess.com games</a></p>'
+    ? '<p>This page fills in once your games are here.</p><p class="acts"><a class="glass-btn primary" href="/import">Import your chess.com games</a> <a class="glass-btn" href="/help">How it works</a></p>'
     : '<p>No analysis data yet. Run <code>python3 scripts/analyze_games.py</code>, then reload.</p>';
   $('filters').hidden = true;
   $('board-panel').hidden = true;
@@ -192,7 +192,7 @@ function tiles() {
     [s.n.toLocaleString(), 'games'],
     [pct(s.score), 'score' + cmp(s.score, all.score)],
     [`<span class="${cls(s)}" style="font-size:inherit">${signed(s.diff)}</span>`, `points vs Elo expectation, ±${s.err.toFixed(1)}`],
-    [pct(s.loss), `down 2+ by move ${DATA.moves}` + cmp(s.loss, all.loss)],
+    [pct(s.loss), `down 2+ points of material by move ${DATA.moves}` + cmp(s.loss, all.loss)],
     [pct(s.bl), 'had an opening blunder' + cmp(s.bl, all.bl)],
   ].map(([v, l]) => `<div class="tile"><b>${v}</b><span>${l}</span></div>`).join('');
 }
@@ -206,7 +206,8 @@ function groupBy(gs, f) {
 const COLS = [['n', 'Games'], ['score', 'Score'], ['diff', 'vs Elo'], ['loss', 'Lost material'], ['bl', 'Blundered']];
 
 function openingsView() {
-  let html = `<p class="muted">"vs Elo" is score minus what the ratings predict. It is colored only when the gap is larger than chance (95%). Click a row to filter.</p>
+  let html = `<p>How you do in each opening you play. Click a row to see its variations and filter every page to it. <a href="/help#numbers">What the numbers mean</a></p>
+    <p class="muted">"vs Elo" is score minus what the ratings predict. It is colored only when the gap is larger than chance (95%).</p>
     <div class="chips"><button class="chip ${state.by === 'fam' ? 'on' : ''}" data-by="fam">Families</button><button class="chip ${state.by === 'name' ? 'on' : ''}" data-by="name">Variations</button></div>`;
   for (const [c, label] of [['w', 'As White'], ['b', 'As Black']]) {
     const gs = games.filter((g) => g.c === c);
@@ -221,9 +222,35 @@ function openingsView() {
   return html;
 }
 
-const PRESETS = [["Queen's Gambit", 'w', 'd4 d5 c4'], ["King's Gambit", 'w', 'e4 e5 f4'], ['vs Caro-Kann', 'w', 'e4 c6'], ['vs Englund', 'w', 'd4 e5'],
+const LINES = [["Queen's Gambit", 'w', 'd4 d5 c4'], ["King's Gambit", 'w', 'e4 e5 f4'], ['vs Caro-Kann', 'w', 'e4 c6'], ['vs Englund', 'w', 'd4 e5'],
   ['London', 'w', 'd4 d5 Bf4'], ['London vs ...Nf6', 'w', 'd4 Nf6 Bf4'], ['vs 1.d4 c5', 'w', 'd4 c5'],
   ['Scandinavian', 'b', 'e4 d5 exd5 Qxd5'], ['Italian', 'b', 'e4 e5 Nf3 Nc6 Bc4'], ['Italian with ...Be7', 'b', 'e4 e5 Nf3 Nc6 Bc4 Be7'], ['vs 1.d4', 'b', 'd4 d5'], ['vs London', 'b', 'd4 d5 Bf4']];
+const HOSTED = !!(window.CHESS && window.CHESS.hosted);
+
+// The lines to drill. Each needs games behind it, and on a shared copy people play other openings,
+// so there the ones each player meets most are added.
+const PRESETS = LINES.filter(([, c, path]) => GAMES.filter((g) => g.c === c && g.s.startsWith(path + ' ')).length >= (HOSTED ? 20 : 1));
+if (HOSTED) {
+  for (const [, gs] of [...groupBy(GAMES, (g) => g.fam + g.c)].sort((a, b) => b[1].length - a[1].length)) {
+    if (PRESETS.length >= 14 || gs.length < 3) break;
+    const { c, fam } = gs[0], path = usualMoves(gs).join(' ');
+    if (!path || PRESETS.some((p) => p[1] === c && p[2] === path)) continue;
+    PRESETS.push([PRESETS.some((p) => p[0] === fam) ? `${fam} (${c === 'w' ? 'White' : 'Black'})` : fam, c, path]);
+  }
+}
+
+// The moves most of these games begin with.
+function usualMoves(gs) {
+  const path = [];
+  let left = gs;
+  while (path.length < 10) {
+    const [san, next] = [...groupBy(left.filter((g) => g.sans.length > path.length + 1), (g) => g.sans[path.length])].sort((a, b) => b[1].length - a[1].length)[0] || [];
+    if (!san || next.length < 0.6 * gs.length) break;
+    path.push(san);
+    left = next;
+  }
+  return path;
+}
 
 function numbered(sans, start = 0) {
   return sans.map((s, k) => { const i = start + k; return (i % 2 === 0 ? `${i / 2 + 1}. ` : k === 0 ? `${(i + 1) / 2}... ` : '') + s; }).join(' ');
@@ -240,7 +267,8 @@ function treeView() {
     return { san, ...stats(x), ev: ev == null ? null : winProb(sign * ev),
       drop: mine && ev != null && prev != null && g.bests[d] !== g.ucis[d] ? winProb(sign * prev) - winProb(sign * ev) : null };
   }).sort((a, b) => b.n - a.n);
-  let html = `<div class="chips">${PRESETS.map(([l, pc, p], i) => `<button class="chip ${pc === c && p === path.join(' ') ? 'on' : ''}" data-preset="${i}">${esc(l)}</button>`).join('')}</div>
+  let html = `<p>Walk through your openings move by move. Click a move to see what was played next and how those games went.</p>
+    <div class="chips">${PRESETS.map(([l, pc, p], i) => `<button class="chip ${pc === c && p === path.join(' ') ? 'on' : ''}" data-preset="${i}">${esc(l)}</button>`).join('')}</div>
     <p>Playing ${c === 'w' ? 'White' : 'Black'}: <button class="chip" data-depth="0">Start</button> ${path.map((s, i) => `<button class="chip" data-depth="${i + 1}">${i % 2 === 0 ? i / 2 + 1 + '. ' : ''}${esc(s)}</button>`).join(' ')}</p>
     <h2>${gs.length} games. ${mine ? 'Your move' : "Opponent's move"}</h2>`;
   if (!kids.length) return html + '<p class="muted">No games continue from here.</p>';
@@ -268,7 +296,8 @@ function mistakesView() {
   const all = games.flatMap((g) => g.m.filter((m) => m.kind === 'allowed').map((m) => ({ g, m })));
   const themes = [...groupBy(all, (x) => x.m.theme)].sort((a, b) => b[1].length - a[1].length);
   const list = all.filter((x) => !state.theme || x.m.theme === state.theme);
-  return `<h2>Repeated</h2><p class="muted">Same position, same move, ranked by how often times how costly.</p>`
+  return `<p>Where your openings go wrong. Click one to see it on the board, then turn on <b>Show threats and tactics</b> to see why. <a href="/drill" data-to="drill">Practice them in Drill</a></p>
+    <h2>Repeated</h2><p class="muted">Same position, same move, ranked by how often times how costly. Points are win chance: 20 points means going from 50% to 30%.</p>`
     + (rep.map((x) => `<button class="item" data-game="${GAMES.indexOf(x.g)}" data-ply="${x.i}"><b>${esc(x.g.sans[x.i])}</b> played ${x.n} of ${x.reached} times, gives up <span class="bad">${Math.round(x.drop)} points</span> each time
       <div class="line">${esc(numbered(x.g.sans.slice(0, x.i)) || 'Starting position')}</div></button>`).join('') || '<p class="muted">None in this selection.</p>')
     + `<h2>All opening blunders (${all.length})</h2><div class="chips"><button class="chip ${state.theme ? '' : 'on'}" data-theme="">All</button>${themes.map(([t, x]) => `<button class="chip ${state.theme === t ? 'on' : ''}" data-theme="${esc(t)}">${esc(t)} ${x.length}</button>`).join('')}</div>`
@@ -279,7 +308,7 @@ function mistakesView() {
 const more = (n) => (n > state.shown ? `<p style="margin-top:.8rem"><button class="glass-btn" data-more="1">Show more (${n - state.shown} left)</button></p>` : '');
 
 function gamesView() {
-  return `<p><input id="find" class="glass-input" type="search" placeholder="Game ID, chess.com link, opponent, opening or date" value="${esc(state.find)}" aria-label="Find a game"></p><div id="game-rows">${gameRows()}</div>`;
+  return `<p>Every game you imported. Click one to replay it from your first opening blunder.</p><p><input id="find" class="glass-input" type="search" placeholder="Game ID, chess.com link, opponent, opening or date" value="${esc(state.find)}" aria-label="Find a game"></p><div id="game-rows">${gameRows()}</div>`;
 }
 
 function gameRows() {
@@ -547,10 +576,11 @@ function treeGo(path) {
 }
 
 $('view').addEventListener('click', (e) => {
-  const el = e.target.closest('[data-sort],[data-by],[data-fam],[data-preset],[data-depth],[data-san],[data-theme],[data-more],[data-game],[data-mark],[data-move]');
+  const el = e.target.closest('[data-sort],[data-by],[data-fam],[data-preset],[data-depth],[data-san],[data-theme],[data-more],[data-game],[data-mark],[data-move],[data-to]');
   if (!el) return;
   const d = el.dataset;
-  if (d.mark) bookmarkAction(d.mark, d.id);
+  if (d.to) { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); goTab(d.to); }
+  else if (d.mark) bookmarkAction(d.mark, d.id);
   else if (d.move) { state.move = +d.move; render(); }
   else if (d.sort) { state.dir = state.sort === d.sort ? -state.dir : -1; state.sort = d.sort; render(); }
   else if (d.by) { state.by = d.by; render(); }

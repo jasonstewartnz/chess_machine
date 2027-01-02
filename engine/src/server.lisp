@@ -233,7 +233,8 @@
 (hunchentoot:define-easy-handler (config-handler :uri "/api/config.js") ()
   (setf (hunchentoot:content-type*) "text/javascript; charset=utf-8"
         (hunchentoot:header-out "Cache-Control") "private, no-store")
-  (format nil "window.CHESS = { hosted: ~:[false~;true~], user: ~A };~%" (hosted-p) (cl-json:encode-json-to-string *user*)))
+  (format nil "window.CHESS = { hosted: ~:[false~;true~], user: ~A, games: ~:[false~;true~] };~%"
+          (hosted-p) (cl-json:encode-json-to-string *user*) (probe-file (user-file "analysis/review-data.js"))))
 
 ;; Private, and without a .js name, so Cloudflare never keeps one user's games for another.
 (hunchentoot:define-easy-handler (review-data-handler :uri "/api/review-data") ()
@@ -286,6 +287,8 @@ unchanged files still come from its cache."
                    ("/chat.js" "frontend/chat.js")
                    ("/drill.js" "frontend/drill.js")
                    ("/engine.js" "frontend/engine.js")
+                   ("/help" "frontend/help.html")
+                   ("/help.js" "frontend/help.js")
                    ("/import" "frontend/import.html")
                    ("/import.js" "frontend/import.js")
                    ("/stockfish/stockfish-19-lite-single.js" "frontend/stockfish/stockfish-19-lite-single.js")

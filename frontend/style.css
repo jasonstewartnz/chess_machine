@@ -703,6 +703,15 @@ kbd { border: 1px solid var(--glass-border); border-radius: 4px; padding: 0 0.35
 .import-panel fieldset { border: 0; padding: 0; margin: 1rem 0; }
 .import-panel fieldset label { margin-right: 1rem; }
 .import-panel legend { margin-bottom: .4rem; }
-.import-panel a, #chat-key a { color: inherit; }
+.import-panel a:not(.glass-btn), #view p a:not(.glass-btn), #chat-key a { color: inherit; }
 #chat-key { margin-bottom: 1rem; }
 #chat-key input { margin: .5rem 0; }
+
+#welcome { margin-bottom: 1rem; }
+#welcome .acts { margin-top: .8rem; }
+.help h2 { margin: 1.8rem 0 .6rem; }
+.help p, .help li, .help dd { line-height: 1.55; }
+.help p { margin: .6rem 0; }
+.help ol { padding-left: 1.3rem; }
+.help li { margin: .5rem 0; }
+.help dt { font-weight: 600; margin-top: .9rem; }

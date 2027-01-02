@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Chess Machine: My games</title>
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="stylesheet" href="style.css?v=15">
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
 </head>
 <body>
@@ -21,12 +21,14 @@
       <a href="/bookmarks">Bookmarks</a>
       <a href="/chat">Chat</a>
       <a href="/import" class="on">Import</a>
+      <a href="/help">Help</a>
     </nav>
   </header>
 
   <main class="glass-panel import-panel">
     <h2>Import your chess.com games</h2>
-    <p>Stockfish checks the opening of each game, then your openings, mistakes and drills are ready. Your games are public on chess.com, so no password is needed.</p>
+    <p>This app finds where your openings go wrong, then drills you on those positions. Type your chess.com name and Stockfish, a chess engine, checks the first 15 moves of each game. Your games are public on chess.com, so no password is needed.</p>
+    <p>While it runs, you can read <a href="/help">how it works</a>.</p>
     <form id="import-form">
       <label>chess.com username
         <input id="import-name" class="glass-input" autocomplete="off" autocapitalize="off" spellcheck="false" required maxlength="50"></label>

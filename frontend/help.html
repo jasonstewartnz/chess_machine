@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chess Machine: How it works</title>
+  <link rel="stylesheet" href="style.css?v=15">
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600&display=swap" rel="stylesheet">
+</head>
+<body>
+  <header class="site-header glass-panel">
+    <a class="brand" href="/">Chess Machine</a>
+    <nav class="tabs" id="tabs">
+      <a href="/">Board</a>
+      <a href="/openings">Openings</a>
+      <a href="/tree">Move tree</a>
+      <a href="/mistakes">Mistakes</a>
+      <a href="/games">Games</a>
+      <a href="/drill">Drill</a>
+      <a href="/progress">Progress</a>
+      <a href="/bookmarks">Bookmarks</a>
+      <a href="/chat">Chat</a>
+      <a href="/import" id="nav-import" hidden>Import</a>
+      <a href="/help" class="on">Help</a>
+    </nav>
+  </header>
+
+  <main class="glass-panel import-panel help">
+    <h1>How it works</h1>
+    <p>Chess Machine looks at the openings of your chess.com games, finds the positions where you keep going wrong, and drills you on them until you stop. It covers the first 15 moves of each game.</p>
+
+    <h2>Start here</h2>
+    <ol>
+      <li class="hosted-only"><a href="/import"><b>Import your games.</b></a> Type your chess.com name. It can take up to an hour or two, and you can close the page while it runs.</li>
+      <li><a href="/mistakes"><b>Look at your mistakes.</b></a> The top of the list shows the bad moves you repeat most. Click one to see it on the board.</li>
+      <li><a href="/drill"><b>Drill them.</b></a> You get positions from your own games and try to find a better move. A few minutes at a time is fine.</li>
+      <li><a href="/progress"><b>Check your progress</b></a> after a few weeks of playing. It shows how often you get through the opening without a blunder.</li>
+    </ol>
+
+    <h2>The pages</h2>
+    <dl>
+      <dt><a href="/">Board</a></dt>
+      <dd>A board for trying out moves. Load one of your games or paste a position, then press <b>Analyze position</b> to see the best line.</dd>
+      <dt><a href="/openings">Openings</a></dt>
+      <dd>Your results in each opening, as White and as Black.</dd>
+      <dt><a href="/tree">Move tree</a></dt>
+      <dd>Your openings move by move: what you and your opponents played from each position, and how it turned out.</dd>
+      <dt><a href="/mistakes">Mistakes</a></dt>
+      <dd>Moves you keep getting wrong, then every opening blunder, grouped by the tactic that punished it.</dd>
+      <dt><a href="/games">Games</a></dt>
+      <dd>All your games. Search by opponent, opening or date, and replay any of them.</dd>
+      <dt><a href="/drill">Drill</a></dt>
+      <dd>Three kinds of practice. <b>My mistakes</b> gives you positions you got wrong. <b>Missed punishments</b> gives you chances you let slip. <b>Opening lines</b> plays an opening against the replies your opponents really chose. Positions you solve come back after a day, then 3, 7, 21 and 60 days.</dd>
+      <dt><a href="/progress">Progress</a></dt>
+      <dd>How often you get through the opening without a blunder, over your last 100 games. It needs at least 100 games.</dd>
+      <dt><a href="/bookmarks">Bookmarks</a></dt>
+      <dd>Positions you saved with a note. There is a <b>Bookmark</b> button under every board.</dd>
+      <dt><a href="/chat">Chat</a></dt>
+      <dd>Optional. Ask Claude, an AI, questions about your games.<span class="hosted-only"> It needs your own Claude API key, and Anthropic charges you for what you use. Everything else here is free.</span></dd>
+    </dl>
+
+    <h2 id="numbers">What the numbers mean</h2>
+    <dl>
+      <dt>Points of win chance</dt>
+      <dd>The engine turns each position into a chance of winning, from 0% to 100%. A move that takes you from 50% to 30% gives up 20 points.</dd>
+      <dt>Blunder</dt>
+      <dd>A move that gives up 15 points or more and leaves you with less than a 45% chance. If your chance is still 45% or better, it counts as a missed punishment instead.</dd>
+      <dt>Passing a drill</dt>
+      <dd>Any move that gives up less than 10 points. It doesn't have to be the engine's favorite.</dd>
+      <dt>Score</dt>
+      <dd>Wins count as 100%, draws as 50% and losses as 0%, averaged.</dd>
+      <dt>vs Elo</dt>
+      <dd>Your score compared with what the players' ratings predict. +5 means you do 5 points better than expected. It turns green or red only when there are enough games to rule out luck.</dd>
+      <dt>Down 2+ points of material, or Lost material</dt>
+      <dd>Games where you lost at least two pawns' worth of pieces in the opening and didn't win it back. A pawn is 1, a knight or bishop 3, a rook 5 and a queen 9.</dd>
+    </dl>
+
+    <div class="hosted-only">
+      <h2>Your data</h2>
+      <p>Your bookmarks, notes and drill progress are kept under the Google address you sign in with, and other people using the site can't see them. Whoever runs the site could open the saved files on the server.</p>
+      <p>Your chess.com password is never needed. If you use Chat, your API key stays in your browser and goes straight to Anthropic, never to this site.</p>
+    </div>
+  </main>
+
+  <script src="/api/config.js"></script>
+  <script src="help.js?v=1"></script>
+</body>
+</html>

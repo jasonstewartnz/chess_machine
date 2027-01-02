@@ -5,6 +5,8 @@
 window.Bookmarks = (() => {
   const importLink = document.getElementById('nav-import');
   if (importLink) importLink.hidden = !(window.CHESS && window.CHESS.hosted);
+  const welcome = document.getElementById('welcome');
+  if (welcome) welcome.hidden = !(window.CHESS && window.CHESS.hosted && !window.CHESS.games);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const numbered = (sans) => sans.map((s, i) => (i % 2 === 0 ? `${i / 2 + 1}. ` : '') + s).join(' ');
   const describe = (p) => (p.fen ? 'Custom position' : numbered(p.moves.slice(0, p.ply)) || 'Starting position');

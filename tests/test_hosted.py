@@ -99,7 +99,7 @@ def main():
                 time.sleep(0.5)
         ann, bob = token(key, issuer, "ann@example.com"), token(key, issuer, "Bob@Example.com")
 
-        for page in ("/", "/state", "/drill", "/api/bookmarks", "/api/review-data", "/api/import", "/main.js"):
+        for page in ("/", "/state", "/drill", "/help", "/api/bookmarks", "/api/review-data", "/api/import", "/main.js"):
             check(f"signed out: {page} refused", call(page)[0] == 403)
         bad = {"signed by someone else": token(other_key, issuer, "ann@example.com"), "expired": token(key, issuer, "ann@example.com", exp=int(time.time()) - 10),
                "for another app": token(key, issuer, "ann@example.com", aud=["other"]), "from another team": token(key, "https://evil.example", "ann@example.com"),
