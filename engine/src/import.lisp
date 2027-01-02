@@ -1,8 +1,9 @@
 (in-package :chess-engine)
 
-;;; Imports a friend's chess.com games on the hosted server: download, analyze, then the
-;;; review pages have data. One import runs at a time, on one engine thread, so the server
-;;; stays responsive. Evaluated positions are cached, so a repeat or restart is quick.
+;;; Imports chess.com games: download, analyze, then the review pages have data. Evaluated
+;;; positions are cached, so a repeat or restart is quick. On the hosted server one import runs
+;;; at a time, on one engine thread, so the server stays responsive. On your own computer it
+;;; gets every game, like running the scripts without options.
 
 (defstruct job user username times limit folder (stage :waiting) message)
 
@@ -33,10 +34,10 @@
   (let ((log (job-log job)))
     (ensure-directories-exist log)
     (zerop (nth-value 2 (uiop:run-program
-                         (list* "timeout" (princ-to-string *import-time-limit*)
-                                "nice" "python3" "-u"
-                                (uiop:native-namestring (merge-pathnames (format nil "scripts/~A" script) (uiop:getcwd)))
-                                arguments)
+                         (append (when (hosted-p) (list "timeout" (princ-to-string *import-time-limit*)))    ; not on a Mac
+                                 (list "nice" "python3" "-u"
+                                       (uiop:native-namestring (merge-pathnames (format nil "scripts/~A" script) (uiop:getcwd))))
+                                 arguments)
                          :output log :if-output-exists :supersede :error-output :output :ignore-error-status t)))))
 
 (defun last-line (job)
@@ -48,23 +49,32 @@
                            :test #'string=)))
         (car (last lines))))))
 
+(defun own-player ()
+  "On your own computer, whose games are here: the name of the only .jsonl file, or NIL."
+  (let ((files (directory (merge-pathnames "*.jsonl" (data-root)))))
+    (when (and files (null (rest files)))
+      (pathname-name (first files)))))
+
+(defun player-folder (job)
+  (merge-pathnames (uiop:parse-native-namestring (format nil "games/~A" (job-username job)) :ensure-directory t)
+                   (job-folder job)))
+
 (defun run-job (job)
   (let* ((folder (job-folder job))
-         (games (merge-pathnames (uiop:parse-native-namestring (format nil "games/~A" (job-username job)) :ensure-directory t) folder)))
-    (flet ((path (name) (uiop:native-namestring (merge-pathnames name folder))))
-      (setf (job-stage job) :downloading)
-      (cond
-        ((not (run-script job "chesscom_download.py" (job-username job) "-o" (uiop:native-namestring games)
-                          "--max-games" (princ-to-string (job-limit job))
-                          "--tc" (format nil "~{~A~^,~}" (job-times job))))
-         (setf (job-message job) (last-line job) (job-stage job) :failed))
-        (t
-         (setf (job-stage job) :analyzing)
-         (cond ((run-script job "analyze_games.py" "--user" (job-username job)
-                            "--games-dir" (uiop:native-namestring games)
-                            "--out-dir" (path "analysis/") "--workers" "1")
-                (setf (job-message job) nil (job-stage job) :done))
-               (t (setf (job-message job) (last-line job) (job-stage job) :failed))))))))
+         (games (if (hosted-p) (player-folder job) folder)))
+    (flet ((run (stage script &rest arguments)
+             (setf (job-stage job) stage)
+             (or (apply #'run-script job script arguments)
+                 (progn (setf (job-message job) (last-line job) (job-stage job) :failed) nil)))
+           (path (x) (uiop:native-namestring x)))
+      (and (apply #'run :downloading "chesscom_download.py" (job-username job) "-o" (path games)
+                  (when (hosted-p)
+                    (list "--max-games" (princ-to-string (job-limit job))
+                          "--tc" (format nil "~{~A~^,~}" (job-times job)))))
+           (apply #'run :analyzing "analyze_games.py" "--user" (job-username job)
+                  "--games-dir" (path games) "--out-dir" (path (merge-pathnames "analysis/" folder))
+                  (when (hosted-p) (list "--workers" "1")))
+           (setf (job-message job) nil (job-stage job) :done)))))
 
 (defun import-loop ()
   (loop
@@ -89,7 +99,7 @@
 
 (defun job-status (job)
   (if (null job)
-      '((:stage . "none"))
+      `((:stage . "none") (:username . ,(and (not (hosted-p)) (own-player))))
       `((:stage . ,(string-downcase (symbol-name (job-stage job))))
         (:username . ,(job-username job))
         (:ahead . ,(bordeaux-threads:with-lock-held (*jobs-lock*)
@@ -102,21 +112,21 @@
   (setf (hunchentoot:content-type*) "application/json"
         (hunchentoot:header-out "Cache-Control") "private, no-store")
   (cond
-    ((not (hosted-p)) (chat-error 404 "On your own computer, run the scripts in the README instead."))
     ((eq (hunchentoot:request-method*) :get)
      (cl-json:encode-json-to-string (job-status (job-for *user*))))
     ((not (json-post-p)) (chat-error 415 "Send a JSON POST request."))
     (t
      (let* ((ask (handler-case (json-object (hunchentoot:raw-post-data :force-text t)) (error () nil)))
             (ask (and (consp ask) (every #'consp ask) ask))
-            (name (field "username" ask)) (times (field "times" ask)) (limit (field "limit" ask)))
+            (name (or (and (not (hosted-p)) (own-player)) (field "username" ask)))
+            (times (field "times" ask)) (limit (field "limit" ask)))
        (cond
          ((not (username-p name)) (chat-error 400 "That doesn't look like a chess.com username."))
-         ((not (and (consp times) (subsetp times *time-controls* :test #'equal)))
+         ((and (hosted-p) (not (and (consp times) (subsetp times *time-controls* :test #'equal))))
           (chat-error 400 "Pick at least one time control."))
-         ((not (and (integerp limit) (<= 1 limit *max-import*)))
+         ((and (hosted-p) (not (and (integerp limit) (<= 1 limit *max-import*))))
           (chat-error 400 (format nil "Choose between 1 and ~D games." *max-import*)))
-         ((add-job (make-job :user *user* :username (string-downcase name) :times (remove-duplicates times :test #'equal)
+         ((add-job (make-job :user *user* :username (string-downcase name) :times (and (hosted-p) (remove-duplicates times :test #'equal))
                              :limit limit :folder (user-directory)))
           (cl-json:encode-json-to-string (job-status (job-for *user*))))
          (t (chat-error 409 "Your last import is still running.")))))))

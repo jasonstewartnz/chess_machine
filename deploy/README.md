@@ -58,18 +58,19 @@ Each friend opens **Import** and types their chess.com name. 3,000 games take ab
 To do the slow part on your Mac instead, in the project folder there:
 
 ```bash
-python3 scripts/chesscom_download.py NAME -o friends/NAME --max-games 3000 --tc rapid,blitz
-python3 scripts/analyze_games.py --user NAME --games-dir friends/NAME --out-dir friends/NAME/analysis
-scp -r friends/NAME/analysis ubuntu@SERVER:analysis
+python3 scripts/chesscom_download.py NAME -o chesscom_games/friends/NAME --max-games 3000 --tc rapid,blitz
+python3 scripts/analyze_games.py --user NAME --games-dir chesscom_games/friends/NAME --out-dir chesscom_games/friends/NAME/analysis
+python3 scripts/send_to_server.py THEIR_GOOGLE_EMAIL NAME
 ```
 
-Then on the server, with their sign-in email in lowercase (a `+` in the address becomes `%002B` in the folder name):
+Leave out `NAME` in the last command to send your own games, bookmarks and drill progress.
+
+Sending needs SSH from your Mac, set up once. In Lightsail, attach a static IP to the instance (free while attached), then download the default key under **Account > SSH keys**:
 
 ```bash
-cd chess_machine/deploy
-sudo docker compose exec app mkdir -p "/data/users/EMAIL"
-sudo docker compose cp ~/analysis "app:/data/users/EMAIL/"
-sudo docker compose exec -u root app chown -R chess "/data/users/EMAIL"
+mkdir -p ~/.ssh && mv ~/Downloads/LightsailDefaultKey-*.pem ~/.ssh/chess-machine.pem && chmod 600 ~/.ssh/chess-machine.pem
+printf '\nHost chess-machine\n  HostName STATIC_IP\n  User ubuntu\n  IdentityFile ~/.ssh/chess-machine.pem\n  IdentitiesOnly yes\n' >> ~/.ssh/config
+ssh chess-machine true
 ```
 
 ## Looking after it

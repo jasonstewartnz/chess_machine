@@ -887,8 +887,7 @@ function loadMyGames() {
   };
   script.onerror = () => {
     script.remove();
-    resultsEl.innerHTML = window.CHESS && window.CHESS.hosted ? '<p class="muted">None of your games are here yet. <a href="/import">Import them</a>.</p>'
-      : '<p class="muted">No games found. Run scripts/analyze_games.py first.</p>';
+    resultsEl.innerHTML = '<p class="muted">None of your games are here yet. <a href="/import">Import them</a>.</p>';
   };
   document.head.append(script);
 }

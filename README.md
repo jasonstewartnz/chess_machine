@@ -40,6 +40,8 @@ python3 scripts/chesscom_download.py USERNAME      # fetch new games
 python3 scripts/analyze_games.py                   # evaluate new positions only
 ```
 
+After the first time, the app's **Import** page does both: press **Get my latest games**.
+
 Then open **Openings**, **Games** or **Drill** in the app. Each tab has its own address, such as http://localhost:8080/drill. `python3 scripts/opening_report.py --since 2026-01-01` prints the same findings as text. Games and cached evaluations live in `chesscom_games/` (gitignored).
 
 Every game keeps its chess.com ID: find one in the **Games** tab, or open `/games?game=ID&ply=N`. **Bookmark** saves a position with a note to `chesscom_games/bookmarks.json`.
