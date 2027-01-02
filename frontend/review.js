@@ -634,7 +634,7 @@ window.name = 'chess-review';    // the analyzer's Back to drill link returns to
 // Used by chat.js and drill.js.
 window.Review = {
   DATA, GAMES, currentFilters, applyFilters, select, stats, groupBy, repeated, numbered, boardAt, attacks, loose, sq, winProb, date, esc, open,
-  START, PRESETS, RED, play, san, drawBoard, goTab, placeInGame, tab: () => state.tab, games: () => games,
+  START, PRESETS, RED, GREEN, play, san, drawBoard, goTab, placeInGame, tab: () => state.tab, games: () => games,
   current: () => ({ game: GAMES.indexOf(cur.g), ply: cur.ply, in_engine_line: !!cur.line }),
   setThreats: (on) => { $('threats').checked = on; },
 };

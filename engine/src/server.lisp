@@ -285,6 +285,7 @@ unchanged files still come from its cache."
                    ("/bookmarks.js" "frontend/bookmarks.js")
                    ("/review.js" "frontend/review.js")
                    ("/chat.js" "frontend/chat.js")
+                   ("/signs.js" "frontend/signs.js")
                    ("/drill.js" "frontend/drill.js")
                    ("/engine.js" "frontend/engine.js")
                    ("/help" "frontend/help.html")
