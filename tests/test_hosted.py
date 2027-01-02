@@ -152,6 +152,13 @@ def main():
                            "no fields": {}}.items():
             check(f"import refused: {what}", call("/api/import", ann, body)[0] == 400)
         check("import status is empty", json.loads(call("/api/import", bob)[1])["stage"] == "none")
+        player = lambda jwt: json.loads(call("/api/import", jwt)[1])["username"]
+        review = tmp / "data/users/ann@example.com/analysis/review-data.js"
+        check("no chess.com name without games", player(ann) is None and player(bob) is None)
+        review.write_text('window.REVIEW_DATA={"user":"ann_plays-1","generated":1798859026,"games":[{"o":"Zoë"}]};', encoding="utf-8")
+        check("Ann's chess.com name is remembered", player(ann) == "ann_plays-1" and player(bob) is None)
+        review.write_text('window.REVIEW_DATA={"user":"<b>x</b>","games":[]};')
+        check("an odd saved name is ignored", player(ann) is None)
     finally:
         server.terminate()
     print(f"\n{check.failed} failed" if check.failed else "\nAll passed")

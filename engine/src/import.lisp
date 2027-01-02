@@ -55,6 +55,18 @@
     (when (and files (null (rest files)))
       (pathname-name (first files)))))
 
+(defun saved-player ()
+  "The chess.com name this user's games belong to, or NIL. It is the first thing in their
+review data, so it is also right for games copied here by send_to_server.py."
+  (let ((path (user-file "analysis/review-data.js")) (start "window.REVIEW_DATA={\"user\":\""))
+    (when (probe-file path)
+      (with-open-file (in path :external-format :utf-8)
+        (let* ((text (make-string 120)) (text (subseq text 0 (read-sequence text in)))
+               (from (length start))
+               (to (and (eql (mismatch start text) from) (position #\" text :start from)))
+               (name (and to (subseq text from to))))
+          (and (username-p name) name))))))
+
 (defun player-folder (job)
   (merge-pathnames (uiop:parse-native-namestring (format nil "games/~A" (job-username job)) :ensure-directory t)
                    (job-folder job)))
@@ -99,7 +111,7 @@
 
 (defun job-status (job)
   (if (null job)
-      `((:stage . "none") (:username . ,(and (not (hosted-p)) (own-player))))
+      `((:stage . "none") (:username . ,(if (hosted-p) (saved-player) (own-player))))
       `((:stage . ,(string-downcase (symbol-name (job-stage job))))
         (:username . ,(job-username job))
         (:ahead . ,(bordeaux-threads:with-lock-held (*jobs-lock*)
