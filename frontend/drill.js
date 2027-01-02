@@ -315,6 +315,18 @@ function keep() {
       filters: FILTERS.map((i) => $(i).value) }));
   } catch { /* storage unavailable */ }
 }
+const chosen = () => FILTERS.map((i) => $(i).value).join('|');
+
+// The filters can be changed while a drill is running. Draw from the new ones, and swap out a position they
+// leave out, unless I've already answered it.
+function refilter() {
+  if (run.chosen === undefined) run.chosen = chosen();
+  if (run.mode === 'lines' || run.chosen === chosen()) return;
+  run.chosen = chosen();
+  const q = queue(run.mode);
+  run.items = [...q.due, ...q.fresh].filter((x) => !run.seen.includes(x.k));
+  if (!R.games().includes(run.item.g) && (run.phase === 'spot' || (run.phase === 'move' && run.first && !run.retry))) next();
+}
 function forget() { try { localStorage.removeItem(RUNNING); } catch { /* storage unavailable */ } }
 
 function restore() {
@@ -363,7 +375,7 @@ function setup() {
 }
 
 function begin() {
-  run = { mode: opts.mode, done: 0, right: 0, items: [], seen: [] };
+  run = { mode: opts.mode, done: 0, right: 0, items: [], seen: [], chosen: chosen() };
   if (opts.mode !== 'lines') {
     const q = queue(opts.mode);
     run.items = [...q.due, ...q.fresh];
@@ -402,7 +414,7 @@ function openLink() {
     if (link.has('spot')) {
       opts.mode = 'signs';
       const q = queue('signs');
-      run = { mode: 'signs', done: 0, right: 0, seen: ['signs ' + k], items: [...q.due, ...q.fresh].filter((x) => x.k !== 'signs ' + k) };
+      run = { mode: 'signs', done: 0, right: 0, chosen: chosen(), seen: ['signs ' + k], items: [...q.due, ...q.fresh].filter((x) => x.k !== 'signs ' + k) };
       spot({ k: 'signs ' + k, s, g, ply }, true);
       return;
     }
@@ -412,7 +424,7 @@ function openLink() {
     item = item ? { ...item, g, ply } : { k, s, g, ply, m: null, played: { [g.sans[ply]]: 1 }, extra: true };
     opts.mode = mode;
     const q = queue(mode);
-    run = { mode, done: 0, right: 0, seen: [k], items: [...q.due, ...q.fresh].filter((x) => x.k !== k) };
+    run = { mode, done: 0, right: 0, chosen: chosen(), seen: [k], items: [...q.due, ...q.fresh].filter((x) => x.k !== k) };
     startAt(item, g, ply, then);
   }
 }
@@ -457,7 +469,8 @@ async function nextSpot() {
   me.again = me.again || [];
   $('drill-nav').innerHTML = '';
   $('drill-view').innerHTML = '<h2>Finding a position…</h2>';
-  const ask = await (me.ahead || search(me));
+  let ask = await (me.ahead || search(me));
+  while (ask && run === me && !R.games().includes(ask.item.g)) ask = await search(me);    // the filters changed since
   me.ahead = null;
   if (run !== me || me.phase !== 'find') return;
   if (ask === undefined) {
@@ -823,7 +836,8 @@ function enter() {
   }
   if (leftAt && run.phase === 'spot') run.since += Date.now() - Math.max(leftAt, run.since);
   leftAt = 0;
-  if (run.phase !== 'find') draw();
+  refilter();
+  if (run && run.phase !== 'find') draw();
 }
 function leave() {
   leftAt = Date.now();
